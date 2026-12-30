@@ -8,6 +8,7 @@ and BBC News, two hours across, from up to 30 days back to tomorrow.
   broadcaster's app (BBC iPlayer, ITVX, Channel 4). If that app isn't installed, the Appstore
   opens on it.
 - **OK** on a past programme opens that episode on catch-up in iPlayer, ITVX or Channel 4.
+- A greyed-out past programme has no catch-up link. **OK** says so, and **OK** again within 6 seconds finds it in the app: iPlayer opens its search with the title's first word of 4+ letters (its links allow no spaces), Channel 4 opens the show's page if channel4.com has one, and ITVX opens its start screen (it has no search link).
 - **Hold OK** or **≡ (Menu)** always opens the broadcaster's app.
 - **Left/Right** move between programmes, **« »** a day back or forward, **Play/Pause** back
   to now.

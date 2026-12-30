@@ -36,6 +36,7 @@ class MainActivity : Activity() {
         private const val SLOT = 30 * MINUTE
         private const val WINDOW = 4 * SLOT
         private const val RELOAD_MS = 60 * MINUTE
+        private const val SEARCH_PRESS_MS = 6_000L  // as long as the message shows
         private val UK: TimeZone = TimeZone.getTimeZone("Europe/London")
 
         // "21:05", UK time.
@@ -58,6 +59,11 @@ class MainActivity : Activity() {
     // True while the box is on the programme on now: the guide then moves on with time.
     private var followNow = true
     private var okHandled = false
+
+    // A programme not on catch-up: the first OK explains, a second OK within
+    // SEARCH_PRESS_MS opens the app to search for it there.
+    private var searchOffer: Programme? = null
+    private var searchOfferAt = 0L
 
     private lateinit var rows: LinearLayout
     private lateinit var timeHeader: FrameLayout
@@ -272,8 +278,26 @@ class MainActivity : Activity() {
 
     private fun openCatchUp(programme: Programme) {
         val channel = Channels.ALL[channelIndex]
-        if (programme.catchUpUntil <= System.currentTimeMillis()) {
-            showStatus("\"${programme.title}\" isn't on ${channel.appName} any more, as far as the guide knows.", true)
+        val now = System.currentTimeMillis()
+        if (programme.catchUpUntil <= now) {
+            if (searchOffer == programme && now - searchOfferAt < SEARCH_PRESS_MS) {
+                searchOffer = null
+                showStatus("Opening ${channel.appName}…", true)
+                Thread {
+                    val link = Apps.searchLink(channel, programme.title)
+                    main.post {
+                        showStatus(
+                            if (link.isEmpty()) "Search for \"${programme.title}\" in ${channel.appName}." else "",
+                            true,
+                        )
+                        openApp(channel, link)
+                    }
+                }.start()
+                return
+            }
+            searchOffer = programme
+            searchOfferAt = now
+            showStatus("\"${programme.title}\" has no catch-up link. Press OK again to find it in ${channel.appName}.", true)
             return
         }
         // No direct link (ITV): the app opens and the programme is found there.
@@ -440,7 +464,7 @@ class MainActivity : Activity() {
 
         keys.text = when {
             isPast && programme.catchUpUntil > now -> "OK  watch on ${channel.appName}$moveKeys"
-            isPast -> "Gone from catch-up$moveKeys"
+            isPast -> "OK twice  find in ${channel.appName}$moveKeys"
             // OK plays what's on now, also from a later programme.
             channel.stream.isEmpty() -> "OK  watch ${channel.name} live in ${channel.appName}$moveKeys"
             else -> "OK  watch ${channel.name} live     Hold OK or ≡  ${channel.appName}$moveKeys"
