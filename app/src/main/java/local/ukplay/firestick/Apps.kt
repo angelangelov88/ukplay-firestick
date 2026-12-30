@@ -8,14 +8,17 @@ import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
 
-// Opens a channel or programme in its broadcaster's app (BBC iPlayer, ITVX, Channel 4),
-// or that app's Appstore page when it isn't installed.
+// Opens a channel or programme in its broadcaster's app (BBC iPlayer, ITVX, Channel 4,
+// Sky News), or that app's Appstore page when it isn't installed.
 object Apps {
 
     // The installed app whose name contains appName (ignoring case), or null.
     // TV apps (leanback launcher) are checked first, then phone-style ones.
     fun findPackage(context: Context, appName: String): String? {
         val pm = context.packageManager
+        STORE_PACKAGES[appName]?.let { known ->
+            if (pm.getLeanbackLaunchIntentForPackage(known) != null || pm.getLaunchIntentForPackage(known) != null) return known
+        }
         for (category in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
             val query = Intent(Intent.ACTION_MAIN).addCategory(category)
             for (info in pm.queryIntentActivities(query, 0)) {
@@ -82,11 +85,21 @@ object Apps {
             false
         }
 
-    // The Appstore's search for appName, so it can be installed.
+    // The Appstore packages of the apps ukPLAY opens, for their Appstore pages. The
+    // Appstore's search link (amzn://apps/android?s=…) does nothing on Fire OS 8, so an
+    // app without a known package gets a message instead. Sky News: not known yet.
+    private val STORE_PACKAGES = mapOf(
+        "BBC iPlayer" to "uk.co.bbc.iplayer",
+        "ITVX" to "air.ITVMobilePlayer",
+        "Channel 4" to "com.channel4.ondemand",
+    )
+
+    // The app's own Appstore page, with its Download button, so it can be installed.
     private fun openStore(context: Context, appName: String): String? {
-        val store = Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?s=" + Uri.encode(appName)))
-        if (start(context, store)) return null
-        return "$appName isn't installed. Install it from the Appstore."
+        val notInstalled = "$appName isn't installed. Find it in the Appstore: Search, then type $appName."
+        val pkg = STORE_PACKAGES[appName] ?: return notInstalled
+        val store = Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?p=$pkg"))
+        return if (start(context, store)) null else notInstalled
     }
 
     private fun start(context: Context, intent: Intent): Boolean =

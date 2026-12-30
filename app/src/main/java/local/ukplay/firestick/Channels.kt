@@ -7,7 +7,8 @@ package local.ukplay.firestick
 // stream: the address from streams.properties, or "" to use the broadcaster's app.
 // appName: the app's name as the Fire TV shows it, matched ignoring case; also what the
 // Appstore is searched for when the app isn't installed.
-// liveLink: opened in that app, it goes straight to the channel live (see Apps).
+// liveLink: opened in that app, it goes straight to the channel live (see Apps); "" just
+// opens the app (Sky News, which opens on its live stream).
 data class Channel(
     val name: String,
     val serviceIds: List<String>,
@@ -26,7 +27,7 @@ object Channels {
         "$IPLAYER_TV_APP?deeplink=tv/playback/urn:bbc:iplayer:service:$service/live"
 
     // The order of the guide: as on Freely and Freeview (BBC One, BBC Two, ITV1, Channel 4),
-    // then the other ITV and Channel 4 channels each kept together. Channel 4's app opens its channels by code: C4, E4, F4.
+    // then the other ITV and Channel 4 channels each kept together, then the news channels. Channel 4's app opens its channels by code: C4, E4, F4.
     val ALL = listOf(
         Channel("BBC One", listOf("17549", "4173"), BuildConfig.STREAM_BBC_ONE, "BBC iPlayer", iplayerLive("bbc_one")),
         Channel("BBC Two", listOf("17472", "4287"), BuildConfig.STREAM_BBC_TWO, "BBC iPlayer", iplayerLive("bbc_two")),
@@ -38,5 +39,6 @@ object Channels {
         Channel("E4", listOf("8448"), BuildConfig.STREAM_E4, "Channel 4", "https://www.channel4.com/now/E4"),
         Channel("Film4", listOf("8385"), BuildConfig.STREAM_FILM4, "Channel 4", "https://www.channel4.com/now/F4"),
         Channel("BBC News", listOf("4352"), BuildConfig.STREAM_BBC_NEWS, "BBC iPlayer", iplayerLive("bbc_news")),
+        Channel("Sky News", listOf("22080"), BuildConfig.STREAM_SKY_NEWS, "Sky News", ""),
     )
 }

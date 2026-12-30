@@ -1,10 +1,12 @@
 # ukPLAY
 
-A Freely-style TV guide for the Amazon Fire TV Stick. It shows what's on UK channels from up to
-30 days back to tomorrow, and opens each programme where it can be watched: live, or on
-catch-up in the broadcaster's own app (BBC iPlayer, ITVX or Channel 4).
+A Freely-style TV guide for the Amazon Fire TV Stick. It shows what's on UK channels from
+7 days back to tomorrow at first, building up to 30 days back as you keep using it (see
+[Where the listings come from](#where-the-listings-come-from)). It opens each programme where it
+can be watched: live, or on catch-up in the broadcaster's own app (BBC iPlayer, ITVX,
+Channel 4 or Sky News).
 
-Channels: **BBC One, BBC Two, ITV1, Channel 4, ITV2, ITV3, ITV4, E4, Film4 and BBC News**.
+Channels: **BBC One, BBC Two, ITV1, Channel 4, ITV2, ITV3, ITV4, E4, Film4, BBC News and Sky News**.
 
 ukPLAY is a personal app, installed on the stick from a PC (it isn't in the Amazon Appstore).
 It doesn't stream anything itself: watching happens in the broadcasters' apps, so you need
@@ -58,10 +60,13 @@ A "hold" is about half a second.
 
 **Live.** OK on a programme that's on now, or later, opens the channel live in its app. For
 example BBC One opens straight on BBC One live in iPlayer, and E4 on E4 live in the Channel 4
-app. If the app isn't installed, the Appstore opens on it so you can install it.
+app. Sky News opens the Sky News app, which starts on its live stream. If the app isn't
+installed, its Appstore page opens so you can press Download (for Sky News, a message says to
+search the Appstore for it).
 
 **Catch-up.** OK on a past programme opens that episode in iPlayer, ITVX or Channel 4, using
-the catch-up link the listings give. The details panel shows until when it's available.
+the catch-up link the listings give. Sky News has no catch-up links, so its past programmes
+are greyed out. The details panel shows until when it's available.
 
 **Greyed-out programmes** have no catch-up link, often because the broadcaster doesn't offer
 them (repeats and bought-in shows, for example). OK says so; **OK again within 6 seconds**
@@ -72,6 +77,7 @@ helps you look for it in the app:
 | BBC iPlayer | iPlayer's search, with the title's first word of 4 or more letters (its links allow no spaces) |
 | Channel 4 | The show's page, if channel4.com has one; otherwise the app's start screen |
 | ITVX | The app's start screen (ITVX has no search link) |
+| Sky News | The app's start screen |
 
 ## Programme info
 
@@ -114,9 +120,13 @@ keeps its own.
 
 The listings are from the guide feed behind freeview.co.uk's TV guide
 (`/api/tv-guide?nid=<network>&start=<UTC midnight>`), which needs no sign-up. One request
-per day covers every channel, with each programme's catch-up link. The feed goes 7 days back
-and to tomorrow. ukPLAY keeps each day on the stick for 30 days, so its history builds up to
-a month. It reloads every hour.
+per day covers every channel, with each programme's catch-up link. It reloads every hour.
+
+**How far back the guide goes:** the feed only has the last 7 days and tomorrow, so on a newly
+installed stick the guide starts with 7 days back. ukPLAY keeps each day it downloads on the
+stick for 30 days, so the history grows by a day each day ukPLAY is opened, up to a month
+back after about 3 weeks of use. A day ukPLAY wasn't opened within the feed's 7 days stays
+missing.
 
 - **Programme details** (≡) come from `freeview.co.uk/api/program?pid=<programme id>`, and the
   pictures from `img.freeviewplay.net`.
@@ -125,6 +135,7 @@ a month. It reloads every hour.
     e.g. `https://www.live.bbctvapps.co.uk/tap/iplayer?deeplink=tv/playback/urn:bbc:iplayer:service:bbc_one/live`.
     This is the format the Fire TV's own live guide uses.
   - ITVX uses `https://www.itv.com/watch?channel=…` and Channel 4 uses `https://www.channel4.com/now/…`.
+  - Sky News has no link: ukPLAY just opens its app.
 - **The temperature** is from Open-Meteo, checked every 15 minutes.
 
 ## Playing a channel inside ukPLAY
