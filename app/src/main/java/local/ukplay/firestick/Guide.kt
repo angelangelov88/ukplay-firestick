@@ -31,27 +31,37 @@ data class Programme(
 // download per day covers every channel (about 2 MB), and only our channels are kept.
 // The feed has the last 7 days and tomorrow. Each day is kept on the stick for 30 days,
 // so the guide builds up a month of history. Recent days are fetched again every 6 hours.
+// The feed is per region (see Regions); each region's days are kept in their own folder.
 object Guide {
-    // 64313 is "Cambs & Beds" (BBC One East, ITV1 Anglia); found with
-    // freeview.co.uk/api/get-network-id?postcode=CB21TN.
-    private const val FEED = "https://www.freeview.co.uk/api/tv-guide?nid=64313&start="
+    private const val FEED = "https://www.freeview.co.uk/api/tv-guide?nid="
     private const val DAY_MS = 24 * 60 * 60 * 1000L
     private const val FRESH_MS = 6 * 60 * 60 * 1000L
     private const val FEED_DAYS_BACK = 7
     const val KEEP_DAYS = 30
     // Cache files are "<version>-<day>.json"; a new version drops the old files.
     private const val CACHE_VERSION = "c5"
+    private const val SERVICES_KEY = "_services"
 
     // The last listings the guide loaded, for the player's info bar.
     @Volatile
     var latest: List<List<Programme>> = emptyList()
+
+    // Per channel name, the feed id its listings came from, for the programme details (Info).
+    @Volatile
+    private var serviceIds: Map<String, String> = emptyMap()
+
+    // The feed id for the channel's programme details.
+    fun serviceId(channel: Channel): String = serviceIds[channel.name] ?: channel.serviceIds.firstOrNull().orEmpty()
 
     // For each channel in Channels.ALL (same order), its programmes sorted by start.
     // withPast: also the 7 days back the feed has (slower the first time: ~2 MB a day).
     // Throws only when there is nothing at all, not even an old copy.
     fun load(context: Context, withPast: Boolean): List<List<Programme>> {
         val today = System.currentTimeMillis() / DAY_MS * DAY_MS
-        val dir = File(context.cacheDir, "guide").apply { mkdirs() }
+        val networkId = Regions.current(context).networkId
+        // In the app's files, not its cache: clearing the Fire TV's caches would lose the history.
+        val dir = File(context.filesDir, "guide/$networkId").apply { mkdirs() }
+        moveOldCache(File(context.cacheDir, "guide"), File(context.filesDir, "guide"))
         val kept = HashMap<Long, File>()
         dir.listFiles()?.forEach { file ->
             val day = file.nameWithoutExtension.removePrefix("$CACHE_VERSION-").toLongOrNull()
@@ -72,7 +82,7 @@ object Guide {
             // Saved before a channel was added, or before 1.10 kept programme ids: fetch it again.
             if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge && isComplete(file)) continue
             try {
-                file.writeText(toJson(download(day)).toString())
+                file.writeText(toJson(download(networkId, day)).toString())
                 kept[day] = file
             } catch (error: Exception) {
                 // Keep any older copy of that day.
@@ -84,7 +94,12 @@ object Guide {
         var anyDay = false
         for ((_, file) in kept.toSortedMap()) {
             val channels = try {
-                fromJson(JSONObject(file.readText()))
+                val root = JSONObject(file.readText())
+                // Newest day last, so its ids win.
+                root.optJSONObject(SERVICES_KEY)?.let { ids ->
+                    serviceIds = serviceIds + ids.keys().asSequence().associateWith { ids.getString(it) }
+                }
+                fromJson(root)
             } catch (error: Exception) {
                 file.delete()
                 lastError = error
@@ -99,24 +114,33 @@ object Guide {
         return merged.map { byStart -> byStart.values.sortedBy { it.start } }
     }
 
+    // One channel of a day's listings, with the feed id it came from ("" if none).
+    private class Found(val serviceId: String, val programmes: List<Programme>)
+
+    // One service in the feed: its id, its name (for example "BBC ONE EastHD") and programmes.
+    private class Service(val id: String, val title: String, val programmes: List<Programme>)
+
     // Downloads one day (dayStart: a UTC midnight, the only start the feed answers) and
     // keeps our channels, reading the reply as it arrives so the 2 MB isn't held at once.
-    private fun download(dayStart: Long): List<List<Programme>> {
-        val connection = URL(FEED + dayStart / 1000).openConnection() as HttpURLConnection
+    private fun download(networkId: Int, dayStart: Long): List<Found> {
+        val connection = URL("$FEED$networkId&start=${dayStart / 1000}").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 30000
             connection.readTimeout = 60000
             if (connection.responseCode != 200) throw IllegalStateException("HTTP ${connection.responseCode}")
-            val byService = HashMap<String, List<Programme>>()
+            // In the feed's order.
+            val services = ArrayList<Service>()
             // An empty reply (a day the feed doesn't have) fails here as an end-of-file error.
             JsonReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use { reader ->
-                readRoot(reader, byService)
+                readRoot(reader, services)
             }
-            if (byService.isEmpty()) throw IllegalStateException("Empty guide")
-            // The first of each channel's ids that has programmes.
+            val withProgrammes = services.filter { it.programmes.isNotEmpty() }
+            if (withProgrammes.isEmpty()) throw IllegalStateException("Empty guide")
+            // The first of each channel's ids, or else names, that has programmes.
             return Channels.ALL.map { channel ->
-                channel.serviceIds.firstNotNullOfOrNull { id -> byService[id]?.takeIf { it.isNotEmpty() } }
-                    ?: emptyList()
+                val service = channel.serviceIds.firstNotNullOfOrNull { id -> withProgrammes.firstOrNull { it.id == id } }
+                    ?: channel.titles.firstNotNullOfOrNull { title -> withProgrammes.firstOrNull { title.containsMatchIn(it.title) } }
+                if (service == null) Found("", emptyList()) else Found(service.id, service.programmes)
             }
         } finally {
             connection.disconnect()
@@ -124,9 +148,13 @@ object Guide {
     }
 
     private val wantedIds = Channels.ALL.flatMap { it.serviceIds }.toSet()
+    private val wantedTitles = Channels.ALL.flatMap { it.titles }
+
+    private fun isWanted(id: String, title: String): Boolean =
+        id in wantedIds || wantedTitles.any { it.containsMatchIn(title) }
 
     // {"status":…, "data":{"programs":[{"service_id":…, "title":…, "events":[…]}, …]}}
-    private fun readRoot(reader: JsonReader, out: HashMap<String, List<Programme>>) {
+    private fun readRoot(reader: JsonReader, out: MutableList<Service>) {
         reader.beginObject()
         while (reader.hasNext()) {
             if (reader.nextName() != "data") {
@@ -148,16 +176,18 @@ object Guide {
         reader.endObject()
     }
 
-    private fun readService(reader: JsonReader, out: HashMap<String, List<Programme>>) {
+    private fun readService(reader: JsonReader, out: MutableList<Service>) {
         var serviceId = ""
+        var title = ""
         var events: List<Programme>? = null
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
                 "service_id" -> serviceId = reader.nextString()
-                // service_id comes first in the feed; if not, events are read anyway and
-                // dropped below.
-                "events" -> if (serviceId.isEmpty() || serviceId in wantedIds) {
+                "title" -> title = if (reader.peek() == JsonToken.STRING) reader.nextString() else "".also { reader.skipValue() }
+                // service_id and title come first in the feed; if not, events are read
+                // anyway and dropped below.
+                "events" -> if (serviceId.isEmpty() || title.isEmpty() || isWanted(serviceId, title)) {
                     events = readEvents(reader)
                 } else {
                     reader.skipValue()
@@ -167,7 +197,7 @@ object Guide {
         }
         reader.endObject()
         val list = events
-        if (serviceId in wantedIds && list != null) out[serviceId] = list
+        if (list != null && isWanted(serviceId, title)) out.add(Service(serviceId, title, list))
     }
 
     private fun readEvents(reader: JsonReader): List<Programme> {
@@ -295,17 +325,32 @@ object Guide {
     }
 
     // The cache: per channel name (so the guide's order can change), an array of
-    // [start, end, title, subtitle, catchUp, catchUpUntil, id].
-    private fun toJson(channels: List<List<Programme>>): JSONObject {
+    // [start, end, title, subtitle, catchUp, catchUpUntil, id]; and under SERVICES_KEY, per
+    // channel name, the feed id the listings came from.
+    private fun toJson(channels: List<Found>): JSONObject {
         val root = JSONObject()
+        val ids = JSONObject()
         Channels.ALL.forEachIndexed { index, channel ->
             val array = JSONArray()
-            for (p in channels[index]) {
+            for (p in channels[index].programmes) {
                 array.put(JSONArray().put(p.start).put(p.end).put(p.title).put(p.subtitle).put(p.catchUp).put(p.catchUpUntil).put(p.id))
             }
             root.put(channel.name, array)
+            if (channels[index].serviceId.isNotEmpty()) ids.put(channel.name, channels[index].serviceId)
         }
+        root.put(SERVICES_KEY, ids)
         return root
+    }
+
+    // Before 1.16 the days were kept in the cache's guide/ folder, and were always Cambs & Beds.
+    private fun moveOldCache(oldDir: File, guideDir: File) {
+        val old = oldDir.listFiles { file -> file.isFile } ?: return
+        val target = File(guideDir, Regions.CAMBS_AND_BEDS.networkId.toString()).apply { mkdirs() }
+        for (file in old) {
+            val moved = File(target, file.name)
+            if (moved.exists() || !file.renameTo(moved)) file.delete()
+        }
+        oldDir.delete()
     }
 
     // In Channels.ALL order; a channel the file doesn't have gets no programmes.
@@ -318,11 +363,12 @@ object Guide {
             }
         }
 
-    // Every channel there, each programme with its id (the 7th item).
+    // Every channel there, each programme with its id (the 7th item), and the feed ids.
     private fun isComplete(file: File): Boolean =
         try {
             val root = JSONObject(file.readText())
-            Channels.ALL.all { channel ->
+            // Saved before 1.16, without the feed ids: fetched again.
+            root.has(SERVICES_KEY) && Channels.ALL.all { channel ->
                 val array = root.optJSONArray(channel.name)
                 array != null && (array.length() == 0 || array.getJSONArray(0).length() > 6)
             }

@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,8 +31,9 @@ import java.util.TimeZone
 // it has a stream address, else in its broadcaster's app (Hold OK always uses the app).
 // OK on a past programme opens it on the broadcaster's catch-up. ≡ shows the chosen
 // programme's picture and summary in place of the rows; ≡ or Back hides them.
-// Hold ≡: the channel menu, to star the channel (My channels, see Favourites) or move it in
-// the list shown, as in tPLAY. Hold ▶❚❚ shows only My channels.
+// Hold ≡: the channel menu, to star the channel (My channels, see Favourites), move it in
+// the list shown, as in tPLAY, or open Settings (region, channel order). Hold ▶❚❚ shows
+// only My channels. The first start opens Settings to choose the region.
 class MainActivity : Activity() {
 
     companion object {
@@ -57,6 +59,8 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var programmes: List<List<Programme>> = Channels.ALL.map { emptyList() }
     private var loadedAt = 0L
+    // The region the listings shown are for (see Regions).
+    private var loadedNetwork = 0
     private var loading = false
     private var channelIndex = 0
     // The first channel shown: the rows scroll when they don't all fit.
@@ -134,20 +138,46 @@ class MainActivity : Activity() {
             if (mine.isEmpty()) favourites.onlyMine = false else channelIndex = mine.first()
         }
         if (!favourites.onlyMine) channelIndex = favourites.allIndexes().first()
+        if (Regions.saved(this) == null) {
+            // Versions before 1.16 always showed Cambs & Beds: an update keeps it. They kept
+            // the listings in the cache, and saved My channels and the order.
+            val updated = File(cacheDir, "guide").exists() || getSharedPreferences("favourites", MODE_PRIVATE).all.isNotEmpty()
+            if (updated) {
+                Regions.save(this, Regions.CAMBS_AND_BEDS)
+            } else {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_FIRST_RUN, true))
+            }
+        }
         optionsBox = findViewById(R.id.options)
         info = findViewById(R.id.info)
         infoPicture = findViewById(R.id.infoPicture)
         infoAccess = findViewById(R.id.infoAccess)
         infoSummary = findViewById(R.id.infoSummary)
-        Weather.start()
+        Weather.start(this)
         // Drawn again once the rows have their width.
         rows.post { render() }
     }
 
     override fun onResume() {
         super.onResume()
+        // Settings may have changed the lists, their order or the region.
+        favourites = Favourites(this)
+        if (favourites.onlyMine && favourites.indexes().isEmpty()) favourites.onlyMine = false
+        if (channelIndex !in shown()) channelIndex = shown().first()
+        if (loadedNetwork != 0 && loadedNetwork != Regions.current(this).networkId) startOver()
         main.removeCallbacks(tick)
         tick.run()
+    }
+
+    // Another region: its listings replace the old ones, loaded as on the first start.
+    private fun startOver() {
+        programmes = Channels.ALL.map { emptyList() }
+        Guide.latest = emptyList()
+        loadedAt = 0L
+        loadedNetwork = 0
+        infoOpen = false
+        infoFor = null
+        goToNow()
     }
 
     override fun onPause() {
@@ -157,10 +187,12 @@ class MainActivity : Activity() {
 
     // Today and tomorrow first, so the guide shows quickly; then the past week.
     private fun reload() {
-        if (loading) return
+        // First start: nothing until the region is chosen.
+        if (loading || Regions.saved(this) == null) return
         loading = true
         val first = loadedAt == 0L
-        if (first) showStatus("Loading today's TV guide…", false)
+        val region = Regions.current(this)
+        if (first) showStatus("Loading today's TV guide for ${region.name}…", false)
         Thread {
             if (first) {
                 val quick = try {
@@ -168,7 +200,7 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     null
                 }
-                if (quick != null) main.post { applyListings(quick) }
+                if (quick != null) main.post { if (isRegion(region)) applyListings(quick, region) }
             }
             val full = try {
                 Guide.load(this, true)
@@ -177,8 +209,11 @@ class MainActivity : Activity() {
             }
             main.post {
                 loading = false
-                if (full != null) {
-                    applyListings(full)
+                if (!isRegion(region)) {
+                    // The region changed while loading: load the new one.
+                    reload()
+                } else if (full != null) {
+                    applyListings(full, region)
                 } else if (loadedAt == 0L) {
                     // Try again at the next tick that is a minute later.
                     loadedAt = System.currentTimeMillis() - RELOAD_MS + MINUTE
@@ -189,10 +224,13 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun applyListings(result: List<List<Programme>>) {
+    private fun isRegion(region: Region): Boolean = Regions.current(this) == region
+
+    private fun applyListings(result: List<List<Programme>>, region: Region) {
         programmes = result
         Guide.latest = result
         loadedAt = System.currentTimeMillis()
+        loadedNetwork = region.networkId
         if (status.text.startsWith("Loading") || status.text.startsWith("Can't load")) status.text = ""
         render()
     }
@@ -292,6 +330,7 @@ class MainActivity : Activity() {
         items += (if (favourites.contains(channel)) "Remove from My channels" else "★  Add to My channels") to { toggleFavourite() }
         if (favourites.shown().size > 1) items += "Move ${channel.name} in $list" to { startMove() }
         if (!favourites.onlyMine && !favourites.isStandardOrder()) items += RESET_LABEL to { resetOrder() }
+        items += "Settings: region, channel order" to { startActivity(Intent(this, SettingsActivity::class.java)) }
         items += "Cancel" to {}
         options = items
         optionIndex = 0
@@ -591,7 +630,7 @@ class MainActivity : Activity() {
             "Moving ${Channels.ALL[channelIndex].name}     ▲▼  move     « »  first / last     OK  done     Back  cancel"
         } else {
             (if (favourites.onlyMine) "My channels" else "All channels") +
-                "     hold ≡  channel menu     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+                "     hold ≡  channel menu, settings     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
         }
         listName.setTextColor(if (isMoving) 0xFFFFD400.toInt() else 0xFF999999.toInt())
         for (index in shown.subList(firstRow, minOf(shown.size, firstRow + fits))) {
@@ -760,7 +799,7 @@ class MainActivity : Activity() {
         }
         infoSummary.text = "Loading the summary…"
         Thread {
-            val details = Info.load(programme.id, Channels.ALL[channelIndex].serviceIds.first())
+            val details = Info.load(programme.id, Guide.serviceId(Channels.ALL[channelIndex]))
             main.post {
                 if (infoFor != programme) return@post
                 if (details == null) {

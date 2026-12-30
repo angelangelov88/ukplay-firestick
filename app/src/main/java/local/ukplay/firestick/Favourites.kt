@@ -44,10 +44,10 @@ class Favourites(context: Context) {
         return added
     }
 
-    // Saves a new order for the list shown (My channels or all channels).
-    fun saveOrder(indexes: List<Int>) {
+    // Saves a new order for My channels (forMine) or all channels; by default the list shown.
+    fun saveOrder(indexes: List<Int>, forMine: Boolean = onlyMine) {
         val names = indexes.map { Channels.ALL[it].name }
-        if (onlyMine) {
+        if (forMine) {
             mine = names
             prefs.edit().putString(KEY_MINE, names.joinToString(SEPARATOR)).apply()
         } else {

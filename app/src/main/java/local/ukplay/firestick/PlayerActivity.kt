@@ -78,7 +78,7 @@ class PlayerActivity : Activity() {
         barNext = findViewById(R.id.barNext)
         barKeys = findViewById(R.id.barKeys)
         barProgress = findViewById(R.id.barProgress)
-        Weather.start()
+        Weather.start(this)
 
         val exo = ExoPlayer.Builder(this).build()
         exo.addListener(object : Player.Listener {

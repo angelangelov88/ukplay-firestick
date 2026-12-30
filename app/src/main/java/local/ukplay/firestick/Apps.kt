@@ -87,11 +87,12 @@ object Apps {
 
     // The Appstore packages of the apps ukPLAY opens, for their Appstore pages. The
     // Appstore's search link (amzn://apps/android?s=…) does nothing on Fire OS 8, so an
-    // app without a known package gets a message instead. Sky News: not known yet.
+    // app without a known package gets a message instead.
     private val STORE_PACKAGES = mapOf(
         "BBC iPlayer" to "uk.co.bbc.iplayer",
         "ITVX" to "air.ITVMobilePlayer",
         "Channel 4" to "com.channel4.ondemand",
+        "Sky News" to "com.onemainstream.skynews.android",
     )
 
     // The app's own Appstore page, with its Download button, so it can be installed.

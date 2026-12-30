@@ -6,7 +6,8 @@ A Freely-style TV guide for the Amazon Fire TV Stick. It shows what's on UK chan
 can be watched: live, or on catch-up in the broadcaster's own app (BBC iPlayer, ITVX,
 Channel 4 or Sky News).
 
-Channels: **BBC One, BBC Two, ITV1, Channel 4, ITV2, ITV3, ITV4, E4, Film4, BBC News and Sky News**.
+Channels: **BBC One, BBC Two, ITV1, Channel 4, ITV2, ITV3, ITV4, E4, Film4, BBC News and Sky News**,
+with BBC One, BBC Two and ITV1 (STV, UTV) for the Freeview region you choose.
 
 ukPLAY is a personal app, installed on the stick from a PC (it isn't in the Amazon Appstore).
 It doesn't stream anything itself: watching happens in the broadcasters' apps, so you need
@@ -20,6 +21,7 @@ everything it saves on the stick.
 - [Watching](#watching): live, catch-up, greyed-out programmes
 - [Programme info](#programme-info)
 - [My channels and the channel order](#my-channels-and-the-channel-order)
+- [Settings](#settings): region, channel order, My channels
 - [Where the listings come from](#where-the-listings-come-from)
 - [Playing a channel inside ukPLAY](#playing-a-channel-inside-ukplay) (optional)
 - [Build and install](#build-and-install)
@@ -50,7 +52,7 @@ All times are UK time.
 | **OK** | Watch: live if it's on now or later, catch-up if it's past (see [Watching](#watching)) |
 | **Hold OK** | Open the channel's app |
 | **≡** | Programme info: picture and summary (see [Programme info](#programme-info)) |
-| **Hold ≡** | The channel menu: My channels and moving channels (see [My channels](#my-channels-and-the-channel-order)) |
+| **Hold ≡** | The channel menu: My channels, moving channels and Settings (see [My channels](#my-channels-and-the-channel-order) and [Settings](#settings)) |
 | **Hold ▶❚❚** | Switch between All channels and My channels |
 | **Back** | Close the info or the menu; otherwise leave ukPLAY |
 
@@ -60,9 +62,9 @@ A "hold" is about half a second.
 
 **Live.** OK on a programme that's on now, or later, opens the channel live in its app. For
 example BBC One opens straight on BBC One live in iPlayer, and E4 on E4 live in the Channel 4
-app. Sky News opens the Sky News app, which starts on its live stream. If the app isn't
-installed, its Appstore page opens so you can press Download (for Sky News, a message says to
-search the Appstore for it).
+app. Sky News opens the Sky News app on its home page: press **▼** then **OK** on "Live TV"
+(the app has no link that goes straight to it). If the app isn't installed, its Appstore page
+opens so you can press Download.
 
 **Catch-up.** OK on a past programme opens that episode in iPlayer, ITVX or Channel 4, using
 the catch-up link the listings give. Sky News has no catch-up links, so its past programmes
@@ -99,6 +101,7 @@ lists in your own order. **Hold ≡** on a channel to open its menu:
 | **★ Add to My channels** / **Remove from My channels** | A yellow ★ marks channels in My channels. New ones go at the end. |
 | **Move &lt;channel&gt;** | Moves the channel in the list you're looking at (see below) |
 | **Put all channels back in ukPLAY's order** | Only shown in All channels after you've moved one. Press OK twice. |
+| **Settings: region, channel order** | Opens [Settings](#settings) |
 | **Cancel** | Closes the menu (so do ≡ and Back) |
 
 **Moving a channel:** the channel turns yellow and every channel shows its number in the
@@ -116,17 +119,42 @@ is shown. All channels and My channels each have their own order. The lists, the
 which list was shown are saved on the stick, and are still there after a restart. Each stick
 keeps its own.
 
+## Settings
+
+**Hold ≡** in the guide, then **Settings: region, channel order**. The sections are on the
+left; **▶** or **OK** goes into one, and **◀** or **Back** comes out. **Back** from the sections
+returns to the guide, which picks up any change straight away. Everything is saved as you go.
+
+| Section | What it does |
+| --- | --- |
+| **Region** | The Freeview region the listings are for: 25 regions, each with its main towns. **OK** chooses one; **« »** jump a page. The guide then loads that region's BBC One, BBC Two and ITV1 (STV in Scotland, UTV in Northern Ireland), and the temperature is for its main town. |
+| **Channel order** | Every channel, numbered, in the guide's order. **OK** picks a channel up (it turns yellow); **▲ ▼** move it, **« »** make it first or last, **OK** puts it down and **Back** puts it back. **≡** adds the channel to My channels or takes it out (★). The last row puts back ukPLAY's order (OK twice). |
+| **My channels** | The same for My channels: **OK** to move a channel, **≡** to take it out. |
+
+**The first start** opens the region list by itself. Choose your region with **OK**; **Back**
+closes ukPLAY, and it asks again next time. An update from a version before 1.16 keeps Cambs
+& Beds, which those versions always showed.
+
+Each region keeps its own listings history on the stick, so going back to a region you used
+before shows its history again.
+
+**In Scotland** the ITV1 row shows STV's listings, but OK opens ITVX, not the STV Player app.
+
 ## Where the listings come from
 
 The listings are from the guide feed behind freeview.co.uk's TV guide
 (`/api/tv-guide?nid=<network>&start=<UTC midnight>`), which needs no sign-up. One request
 per day covers every channel, with each programme's catch-up link. It reloads every hour.
+`<network>` is the chosen region's number (see [Settings](#settings)). The regional channels
+are found by their name in the feed (for example "BBC ONE EastHD", "BBC 1 Scot HD", "STV"),
+since their ids differ from region to region.
 
 **How far back the guide goes:** the feed only has the last 7 days and tomorrow, so on a newly
 installed stick the guide starts with 7 days back. ukPLAY keeps each day it downloads on the
 stick for 30 days, so the history grows by a day each day ukPLAY is opened, up to a month
 back after about 3 weeks of use. A day ukPLAY wasn't opened within the feed's 7 days stays
-missing.
+missing. The history is kept in the app's own storage, so clearing the Fire TV's caches
+doesn't lose it (before 1.16 it did).
 
 - **Programme details** (≡) come from `freeview.co.uk/api/program?pid=<programme id>`, and the
   pictures from `img.freeviewplay.net`.
@@ -136,7 +164,8 @@ missing.
     This is the format the Fire TV's own live guide uses.
   - ITVX uses `https://www.itv.com/watch?channel=…` and Channel 4 uses `https://www.channel4.com/now/…`.
   - Sky News has no link: ukPLAY just opens its app.
-- **The temperature** is from Open-Meteo, checked every 15 minutes.
+- **The temperature** is from Open-Meteo, checked every 15 minutes, for the main town of the
+  chosen region.
 
 ## Playing a channel inside ukPLAY
 
@@ -204,13 +233,14 @@ changes, as the Fire TV launcher caches app tiles.
 
 ## Changing it for your area
 
-- **Region:** the listings are for "Cambs & Beds" (BBC One East, ITV1 Anglia), network
-  `64313` in `Guide.kt`. To find your own, open
-  `https://www.freeview.co.uk/api/get-network-id?postcode=<your postcode>` and put the number
-  it returns in `FEED`.
-- **Temperature:** the latitude and longitude in `Weather.kt` (now Huntingdon).
+- **Region:** choose it in [Settings](#settings). The list is in `Regions.kt`: each region
+  has its Freeview network number, its towns and where the temperature is for. Freeview has
+  about 50 network numbers; the list keeps one per region, since the others differ only in
+  local TV channels ukPLAY doesn't show. To check a postcode, open
+  `https://www.freeview.co.uk/api/get-network-id?postcode=<your postcode>`.
 - **Channels:** each channel is one entry in `Channels.kt`, in ukPLAY's standard order. An
-  entry has the channel's name, its Freeview service ids, its app and its live link. The
+  entry has the channel's name, its Freeview service ids (or, for regional channels, the names
+  to look for in the feed), its app and its live link. The
   feed has about 150 channels; channels whose catch-up is in iPlayer, ITVX or Channel 4 work
   fully. A new channel also needs a stream key in `app/build.gradle.kts` and
   `streams.example.properties`.
@@ -223,10 +253,12 @@ Kotlin, a plain Android Activity, Media3 ExoPlayer for the optional player. Min 
 | File | What it does |
 | --- | --- |
 | `MainActivity.kt` | The guide: drawing, remote keys, the channel menu and moving channels |
-| `Guide.kt` | Downloads the listings and keeps them on the stick for 30 days |
+| `SettingsActivity.kt` | Settings: region, channel order and My channels |
+| `Regions.kt` | The Freeview regions and the one chosen |
+| `Guide.kt` | Downloads the chosen region's listings and keeps them on the stick for 30 days |
 | `Channels.kt` | The channels, their apps and live links |
 | `Apps.kt` | Opens a channel or programme in its app, the Appstore, and the "OK twice" search links |
 | `Info.kt` | Programme details and pictures for ≡ |
 | `Favourites.kt` | My channels, both channel orders, and which list is shown |
 | `PlayerActivity.kt` | The player for channels with a stream address |
-| `Weather.kt` | The temperature in the top bar |
+| `Weather.kt` | The temperature in the top bar, for the chosen region |
