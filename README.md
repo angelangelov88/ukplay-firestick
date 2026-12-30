@@ -10,8 +10,14 @@ ITV2, ITV3, ITV4, E4, Film4 and BBC News (the rows scroll), two hours across, fr
 - **OK** on a past programme opens that episode on catch-up in iPlayer, ITVX or Channel 4.
 - A greyed-out past programme has no catch-up link. **OK** says so, and **OK** again within 6 seconds finds it in the app: iPlayer opens its search with the title's first word of 4+ letters (its links allow no spaces), Channel 4 opens the show's page if channel4.com has one, and ITVX opens its start screen (it has no search link).
 - **Hold OK** always opens the broadcaster's app.
-- **Hold ≡** adds the channel to **My channels** (a yellow ★) or removes it; **Hold ▶❚❚**
-  switches the guide between all channels and My channels. Both are saved on the stick.
+- **Hold ≡** opens the channel menu, as in tPLAY:
+  - **Add to My channels** (a yellow ★; new ones go last) or **Remove from My channels**.
+  - **Move** the channel in the list shown (all channels or My channels): it turns yellow and
+    every channel shows its number; **▲ ▼** move it one place, **« »** make it first or last,
+    **OK** saves, **Back** puts it back. The two lists have their own orders.
+  - **Put all channels back in ukPLAY's order** (on all channels, once moved; press OK twice).
+- **Hold ▶❚❚** switches the guide between all channels and My channels. The lists, their
+  orders and the choice are saved on the stick. ▲ ▼ in ukPLAY's player follow the same list.
 - **≡ (Menu)** shows the chosen programme's picture, summary and access services (subtitles,
   audio description, sign language) in place of the rows; moving round the guide updates it, and
   **≡** or **Back** closes it. They come from freeview.co.uk's programme details

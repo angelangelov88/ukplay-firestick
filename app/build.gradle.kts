@@ -27,8 +27,8 @@ android {
         minSdk = 22
         targetSdk = 34
         // Raise versionCode whenever the icon changes (the Fire TV launcher caches tiles).
-        versionCode = 13
-        versionName = "1.12"
+        versionCode = 14
+        versionName = "1.13"
         for (key in listOf("bbc_one", "bbc_two", "itv1", "itv2", "itv3", "itv4", "channel4", "e4", "film4", "bbc_news")) {
             buildConfigField("String", "STREAM_" + key.uppercase(), javaString(streams.getProperty(key, "").trim()))
         }

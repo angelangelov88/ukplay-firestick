@@ -30,7 +30,8 @@ import java.util.TimeZone
 // it has a stream address, else in its broadcaster's app (Hold OK always uses the app).
 // OK on a past programme opens it on the broadcaster's catch-up. ≡ shows the chosen
 // programme's picture and summary in place of the rows; ≡ or Back hides them.
-// My channels (see Favourites): Hold ≡ stars the channel, Hold ▶❚❚ shows only starred ones.
+// Hold ≡: the channel menu, to star the channel (My channels, see Favourites) or move it in
+// the list shown, as in tPLAY. Hold ▶❚❚ shows only My channels.
 class MainActivity : Activity() {
 
     companion object {
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
         private const val WINDOW = 4 * SLOT
         private const val RELOAD_MS = 60 * MINUTE
         private const val SEARCH_PRESS_MS = 6_000L  // as long as the message shows
+        private const val RESET_LABEL = "Put all channels back in ukPLAY's order"
         private val UK: TimeZone = TimeZone.getTimeZone("Europe/London")
 
         // "21:05", UK time.
@@ -68,6 +70,16 @@ class MainActivity : Activity() {
     private var playHandled = false
     private lateinit var favourites: Favourites
 
+    // Hold ≡: the channel menu's rows and what each does, the row the remote is on, and
+    // whether "back to ukPLAY's order" was pressed once (it needs a second OK).
+    private var options: List<Pair<String, () -> Unit>> = emptyList()
+    private var optionIndex = 0
+    private var resetArmed = false
+
+    // Moving a channel: the list being reordered (the channel is channelIndex), and the
+    // order before, to save or put back.
+    private var moving: MutableList<Int>? = null
+
     // A programme not on catch-up: the first OK explains, a second OK within
     // SEARCH_PRESS_MS opens the app to search for it there.
     private var searchOffer: Programme? = null
@@ -84,6 +96,7 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var temperature: TextView
     private lateinit var listName: TextView
+    private lateinit var optionsBox: LinearLayout
     private lateinit var info: View
     private lateinit var infoPicture: ImageView
     private lateinit var infoAccess: TextView
@@ -120,6 +133,8 @@ class MainActivity : Activity() {
             val mine = favourites.indexes()
             if (mine.isEmpty()) favourites.onlyMine = false else channelIndex = mine.first()
         }
+        if (!favourites.onlyMine) channelIndex = favourites.allIndexes().first()
+        optionsBox = findViewById(R.id.options)
         info = findViewById(R.id.info)
         infoPicture = findViewById(R.id.infoPicture)
         infoAccess = findViewById(R.id.infoAccess)
@@ -190,6 +205,8 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (moving != null) return movingKey(event)
+        if (options.isNotEmpty()) return optionsKey(event)
         val isDown = event.action == KeyEvent.ACTION_DOWN
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -236,13 +253,13 @@ class MainActivity : Activity() {
                 }
                 return true
             }
-            // Short press: the info panel; held: star or unstar the channel.
+            // Short press: the info panel; held: the channel menu.
             KeyEvent.KEYCODE_MENU -> {
                 if (isDown && event.repeatCount == 0) {
                     menuHandled = false
                 } else if (isDown && event.isLongPress && !menuHandled) {
                     menuHandled = true
-                    toggleFavourite()
+                    openOptions()
                 } else if (event.action == KeyEvent.ACTION_UP && !menuHandled) {
                     menuHandled = true
                     infoOpen = !infoOpen
@@ -264,12 +281,125 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    // The channels in the guide: all of them, or only My channels.
-    private fun shown(): List<Int> =
-        if (favourites.onlyMine) favourites.indexes() else Channels.ALL.indices.toList()
+    // The channels in the guide, in the viewer's order: all of them, or only My channels.
+    private fun shown(): List<Int> = moving ?: favourites.shown()
+
+    // Hold ≡: what can be done with the channel the remote is on.
+    private fun openOptions() {
+        val channel = Channels.ALL[channelIndex]
+        val list = if (favourites.onlyMine) "My channels" else "all channels"
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += (if (favourites.contains(channel)) "Remove from My channels" else "★  Add to My channels") to { toggleFavourite() }
+        if (favourites.shown().size > 1) items += "Move ${channel.name} in $list" to { startMove() }
+        if (!favourites.onlyMine && !favourites.isStandardOrder()) items += RESET_LABEL to { resetOrder() }
+        items += "Cancel" to {}
+        options = items
+        optionIndex = 0
+        resetArmed = false
+        infoOpen = false
+        infoFor = null
+        render()
+    }
+
+    // The keys while the channel menu is up: Up/Down choose, OK does it, ≡ or Back close it.
+    private fun optionsKey(event: KeyEvent): Boolean {
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (isDown) {
+                val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                optionIndex = (optionIndex + step).coerceIn(0, options.size - 1)
+                resetArmed = false
+                render()
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (isDown && event.repeatCount == 0) {
+                    okHandled = false
+                } else if (!isDown && !okHandled) {
+                    okHandled = true
+                    val (label, action) = options[optionIndex]
+                    if (label == RESET_LABEL && !resetArmed) {
+                        resetArmed = true
+                        render()
+                    } else {
+                        options = emptyList()
+                        render()
+                        action()
+                    }
+                }
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (isDown && event.repeatCount == 0) {
+                    menuHandled = false
+                } else if (!isDown && !menuHandled) {
+                    menuHandled = true
+                    options = emptyList()
+                    render()
+                }
+            }
+            KeyEvent.KEYCODE_BACK -> if (!isDown) {
+                options = emptyList()
+                render()
+            }
+        }
+        return true
+    }
+
+    private fun startMove() {
+        moving = favourites.shown().toMutableList()
+        render()
+    }
+
+    // The keys while moving a channel: Up/Down one place, « » first or last, OK saves,
+    // Back puts it back where it was.
+    private fun movingKey(event: KeyEvent): Boolean {
+        val list = moving ?: return true
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        val at = list.indexOf(channelIndex)
+        val name = Channels.ALL[channelIndex].name
+        val listLabel = if (favourites.onlyMine) "My channels" else "all channels"
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> if (isDown) placeAt(list, at, at - 1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (isDown) placeAt(list, at, at + 1)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> if (isDown) placeAt(list, at, 0)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (isDown) placeAt(list, at, list.size - 1)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (isDown && event.repeatCount == 0) {
+                    okHandled = false
+                } else if (!isDown && !okHandled) {
+                    okHandled = true
+                    favourites.saveOrder(list)
+                    moving = null
+                    showStatus("$name is now number ${at + 1} in $listLabel.", true)
+                    render()
+                }
+            }
+            KeyEvent.KEYCODE_BACK -> if (!isDown) {
+                moving = null
+                showStatus("$name is back where it was.", true)
+                render()
+            }
+        }
+        return true
+    }
+
+    private fun placeAt(list: MutableList<Int>, from: Int, to: Int) {
+        val target = to.coerceIn(0, list.size - 1)
+        if (target == from) return
+        list.removeAt(from)
+        list.add(target, channelIndex)
+        render()
+    }
+
+    private fun resetOrder() {
+        favourites.resetOrder()
+        firstRow = 0
+        showStatus("All channels are back in ukPLAY's order.", true)
+        render()
+    }
 
     private fun toggleFavourite() {
         val channel = Channels.ALL[channelIndex]
+        val before = favourites.indexes()
         val added = favourites.toggle(channel)
         var message = if (added) "${channel.name} added to My channels." else "${channel.name} removed from My channels."
         if (!added && favourites.onlyMine) {
@@ -278,7 +408,7 @@ class MainActivity : Activity() {
                 favourites.onlyMine = false
                 message += " My channels is empty, so all channels are shown."
             } else {
-                channelIndex = mine.firstOrNull { it > channelIndex } ?: mine.last()
+                channelIndex = mine[before.indexOf(channelIndex).coerceIn(0, mine.size - 1)]
             }
         }
         showStatus(message, true)
@@ -456,8 +586,14 @@ class MainActivity : Activity() {
         val at = shown.indexOf(channelIndex).coerceAtLeast(0)
         firstRow = firstRow.coerceIn(maxOf(0, at - fits + 1), at)
         firstRow = firstRow.coerceAtMost(maxOf(0, shown.size - fits))
-        listName.text = (if (favourites.onlyMine) "My channels" else "All channels") +
-            "     hold ≡  ★ channel     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+        val isMoving = moving != null
+        listName.text = if (isMoving) {
+            "Moving ${Channels.ALL[channelIndex].name}     ▲▼  move     « »  first / last     OK  done     Back  cancel"
+        } else {
+            (if (favourites.onlyMine) "My channels" else "All channels") +
+                "     hold ≡  channel menu     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+        }
+        listName.setTextColor(if (isMoving) 0xFFFFD400.toInt() else 0xFF999999.toInt())
         for (index in shown.subList(firstRow, minOf(shown.size, firstRow + fits))) {
             val channel = Channels.ALL[index]
             val isRow = index == channelIndex
@@ -467,7 +603,9 @@ class MainActivity : Activity() {
             // The channel; the second line, smaller and grey: where OK plays it live.
             val name = TextView(this)
             val how = if (channel.stream.isEmpty()) channel.appName else "plays in ukPLAY"
-            val title = if (favourites.contains(channel)) channel.name + "  ★" else channel.name
+            // While moving, each channel shows its number in the list.
+            val number = if (isMoving) "${shown.indexOf(index) + 1}  " else ""
+            val title = number + (if (favourites.contains(channel)) channel.name + "  ★" else channel.name)
             val text = SpannableString(title + "\n" + how)
             if (favourites.contains(channel)) {
                 text.setSpan(ForegroundColorSpan(0xFFFFD400.toInt()), title.length - 1, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -481,7 +619,14 @@ class MainActivity : Activity() {
             name.setLineSpacing(0f, 0.9f)
             name.gravity = Gravity.CENTER_VERTICAL
             name.setPadding(dp(10f), 0, dp(6f), 0)
-            name.setBackgroundResource(if (isRow) R.drawable.channel_selected else R.drawable.channel_background)
+            name.setBackgroundResource(
+                when {
+                    isRow && isMoving -> R.drawable.channel_moving
+                    isRow -> R.drawable.channel_selected
+                    else -> R.drawable.channel_background
+                },
+            )
+            if (isRow && isMoving) name.setTextColor(0xFF000000.toInt())
             row.addView(name, LinearLayout.LayoutParams(resources.getDimensionPixelSize(R.dimen.channel_width) - dp(4f), LinearLayout.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(4f) })
 
             val timeline = FrameLayout(this)
@@ -535,6 +680,29 @@ class MainActivity : Activity() {
         }
 
         renderDetails(now)
+        renderOptions()
+    }
+
+    // Hold ≡: the channel menu over the rows; the row the remote is on has the yellow edge.
+    private fun renderOptions() {
+        optionsBox.removeAllViews()
+        optionsBox.visibility = if (options.isEmpty()) View.GONE else View.VISIBLE
+        if (options.isEmpty()) return
+        val heading = TextView(this)
+        heading.text = Channels.ALL[channelIndex].name
+        heading.setTextColor(0xFFFF9A33.toInt())
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        heading.setPadding(dp(12f), 0, dp(12f), dp(6f))
+        optionsBox.addView(heading)
+        options.forEachIndexed { at, (label, _) ->
+            val row = TextView(this)
+            row.text = if (label == RESET_LABEL && resetArmed) "Press OK again to put back ukPLAY's order" else label
+            row.setTextColor(0xFFFFFFFF.toInt())
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            row.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            row.setBackgroundResource(if (at == optionIndex) R.drawable.programme_selected else R.drawable.channel_background)
+            optionsBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+        }
     }
 
     private fun renderDetails(now: Long) {

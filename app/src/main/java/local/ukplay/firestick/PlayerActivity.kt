@@ -161,12 +161,15 @@ class PlayerActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    // The previous (-1) or next (+1) channel with a stream address, going round.
+    // The previous (-1) or next (+1) channel with a stream address in the guide's list
+    // (the viewer's order; only My channels when the guide shows those), going round.
     private fun switchChannel(step: Int) {
-        val count = Channels.ALL.size
-        var index = channelIndex
+        val order = Favourites(this).shown().ifEmpty { Channels.ALL.indices.toList() }
+        val count = order.size
+        var at = order.indexOf(channelIndex).coerceAtLeast(0)
         repeat(count) {
-            index = ((index + step) % count + count) % count
+            at = ((at + step) % count + count) % count
+            val index = order[at]
             if (Channels.ALL[index].stream.isNotEmpty()) {
                 if (index != channelIndex) {
                     channelIndex = index
