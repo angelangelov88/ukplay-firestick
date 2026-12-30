@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The details of the chosen programme, above the guide. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#1B2733" />
+    <corners android:radius="8dp" />
+</shape>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The channel name at the start of each guide row. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#16212B" />
+    <corners android:radius="4dp" />
+</shape>

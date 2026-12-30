@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The programme the remote is on: yellow edge, as in tPLAY. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#2A3A48" />
+    <stroke android:width="3dp" android:color="#F5C400" />
+    <corners android:radius="4dp" />
+</shape>

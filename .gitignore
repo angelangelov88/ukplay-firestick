@@ -1,0 +1,11 @@
+# Your stream addresses, and the APK, which contains them.
+streams.properties
+out/
+
+# Build output and machine settings
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml

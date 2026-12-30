@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The channel name of the row the remote is on. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#2A3A48" />
+    <corners android:radius="4dp" />
+</shape>

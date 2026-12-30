@@ -1,0 +1,449 @@
+package local.ukplay.firestick
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+// The guide: one row per channel, two hours across, as on Freely, from up to 30 days back
+// to tomorrow. The remote moves a yellow box: Up/Down change channel, Left/Right the
+// programme, « / » a day back or forward, Play/Pause back to now.
+// OK on a programme on now or later watches the channel live: in ukPLAY's player when
+// it has a stream address, else in its broadcaster's app (Hold OK or ≡ always uses the
+// app). OK on a past programme opens it on the broadcaster's catch-up.
+class MainActivity : Activity() {
+
+    companion object {
+        private const val MINUTE = 60_000L
+        private const val DAY = 24 * 60 * MINUTE
+        private const val SLOT = 30 * MINUTE
+        private const val WINDOW = 4 * SLOT
+        private const val RELOAD_MS = 60 * MINUTE
+        private val UK: TimeZone = TimeZone.getTimeZone("Europe/London")
+
+        // "21:05", UK time.
+        fun time(ms: Long): String = format("H:mm", ms)
+
+        fun format(pattern: String, ms: Long): String =
+            SimpleDateFormat(pattern, Locale.UK).apply { timeZone = UK }.format(Date(ms))
+
+        // The half hour at or before ms.
+        fun floorSlot(ms: Long): Long = ms / SLOT * SLOT
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var programmes: List<List<Programme>> = Channels.ALL.map { emptyList() }
+    private var loadedAt = 0L
+    private var loading = false
+    private var channelIndex = 0
+    private var focusTime = System.currentTimeMillis()
+    private var windowStart = floorSlot(focusTime)
+    // True while the box is on the programme on now: the guide then moves on with time.
+    private var followNow = true
+    private var okHandled = false
+
+    private lateinit var rows: LinearLayout
+    private lateinit var timeHeader: FrameLayout
+    private lateinit var status: TextView
+    private lateinit var clock: TextView
+    private lateinit var date: TextView
+    private lateinit var temperature: TextView
+
+    // Every 30 seconds: the clock, the "now" mark, and a reload once an hour.
+    private val tick = object : Runnable {
+        override fun run() {
+            clock.text = time(System.currentTimeMillis())
+            date.text = format("EEE d MMM", System.currentTimeMillis())
+            val degrees = Weather.temperature
+            temperature.text = degrees
+            temperature.visibility = if (degrees.isEmpty()) View.GONE else View.VISIBLE
+            render()
+            if (System.currentTimeMillis() - loadedAt > RELOAD_MS) reload()
+            main.postDelayed(this, 30_000)
+        }
+    }
+
+    private val clearStatus = Runnable { status.text = "" }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        rows = findViewById(R.id.rows)
+        timeHeader = findViewById(R.id.timeHeader)
+        status = findViewById(R.id.status)
+        clock = findViewById(R.id.clock)
+        date = findViewById(R.id.date)
+        temperature = findViewById(R.id.temperature)
+        Weather.start()
+        // Drawn again once the rows have their width.
+        rows.post { render() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.removeCallbacks(tick)
+        tick.run()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(tick)
+    }
+
+    // Today and tomorrow first, so the guide shows quickly; then the past week.
+    private fun reload() {
+        if (loading) return
+        loading = true
+        val first = loadedAt == 0L
+        if (first) showStatus("Loading today's TV guide…", false)
+        Thread {
+            if (first) {
+                val quick = try {
+                    Guide.load(this, false)
+                } catch (_: Exception) {
+                    null
+                }
+                if (quick != null) main.post { applyListings(quick) }
+            }
+            val full = try {
+                Guide.load(this, true)
+            } catch (_: Exception) {
+                null
+            }
+            main.post {
+                loading = false
+                if (full != null) {
+                    applyListings(full)
+                } else if (loadedAt == 0L) {
+                    // Try again at the next tick that is a minute later.
+                    loadedAt = System.currentTimeMillis() - RELOAD_MS + MINUTE
+                    showStatus("Can't load the TV guide. Check the internet; trying again in a minute. OK still plays the channel.", false)
+                    render()
+                }
+            }
+        }.start()
+    }
+
+    private fun applyListings(result: List<List<Programme>>) {
+        programmes = result
+        Guide.latest = result
+        loadedAt = System.currentTimeMillis()
+        if (status.text.startsWith("Loading") || status.text.startsWith("Can't load")) status.text = ""
+        render()
+    }
+
+    // The programme the yellow box is on in a row: the one on at focusTime, else the next.
+    private fun selected(index: Int): Programme? {
+        val list = programmes[index]
+        return list.firstOrNull { it.start <= focusTime && focusTime < it.end }
+            ?: list.firstOrNull { it.start > focusTime }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (isDown) {
+                    val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                    channelIndex = (channelIndex + step).coerceIn(0, Channels.ALL.size - 1)
+                    render()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (isDown) move(event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                if (isDown) jumpDay(if (event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -1 else 1)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (isDown && event.repeatCount == 0) goToNow()
+                return true
+            }
+            // Short press: watch (or catch-up); held: the app.
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (isDown && event.repeatCount == 0) {
+                    okHandled = false
+                } else if (isDown && event.isLongPress && !okHandled) {
+                    okHandled = true
+                    openInApp()
+                } else if (event.action == KeyEvent.ACTION_UP && !okHandled) {
+                    okHandled = true
+                    pressOk()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (isDown && event.repeatCount == 0) openInApp()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    // Right: the next programme. Left: the one before.
+    private fun move(forward: Boolean) {
+        val current = selected(channelIndex) ?: return
+        val list = programmes[channelIndex]
+        if (forward) {
+            if (list.none { it.start >= current.end }) return
+            focusTime = current.end
+        } else {
+            if (list.none { it.end <= current.start }) return
+            focusTime = current.start - 1
+        }
+        afterMove()
+    }
+
+    // The same time a day back (-1) or forward (+1), within the listings.
+    private fun jumpDay(days: Int) {
+        val all = programmes.flatten()
+        if (all.isEmpty()) return
+        val first = all.minOf { it.start }
+        val last = all.maxOf { it.end } - 1
+        focusTime = (focusTime + days * DAY).coerceIn(first, last)
+        afterMove()
+    }
+
+    private fun goToNow() {
+        focusTime = System.currentTimeMillis()
+        windowStart = floorSlot(focusTime)
+        followNow = true
+        render()
+    }
+
+    // Keeps the chosen programme in the two hours shown.
+    private fun afterMove() {
+        val now = System.currentTimeMillis()
+        val chosen = selected(channelIndex)
+        if (chosen != null) {
+            val shownFrom = maxOf(chosen.start, focusTime - WINDOW / 2)
+            if (shownFrom < windowStart || chosen.start >= windowStart + WINDOW) windowStart = floorSlot(shownFrom)
+            followNow = chosen.start <= now && now < chosen.end
+            if (followNow) focusTime = now
+        } else {
+            followNow = false
+        }
+        render()
+    }
+
+    private fun pressOk() {
+        val programme = selected(channelIndex)
+        if (programme != null && programme.end <= System.currentTimeMillis()) {
+            openCatchUp(programme)
+            return
+        }
+        val channel = Channels.ALL[channelIndex]
+        if (channel.stream.isEmpty()) {
+            openApp(channel, channel.liveLink)
+            return
+        }
+        startActivity(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_CHANNEL, channelIndex))
+    }
+
+    private fun openInApp() {
+        val programme = selected(channelIndex)
+        if (programme != null && programme.end <= System.currentTimeMillis()) {
+            openCatchUp(programme)
+            return
+        }
+        val channel = Channels.ALL[channelIndex]
+        openApp(channel, channel.liveLink)
+    }
+
+    private fun openCatchUp(programme: Programme) {
+        val channel = Channels.ALL[channelIndex]
+        if (programme.catchUpUntil <= System.currentTimeMillis()) {
+            showStatus("\"${programme.title}\" isn't on ${channel.appName} any more, as far as the guide knows.", true)
+            return
+        }
+        // No direct link (ITV): the app opens and the programme is found there.
+        if (programme.catchUp.isEmpty()) showStatus("Find \"${programme.title}\" in ${channel.appName}.", true)
+        openApp(channel, programme.catchUp)
+    }
+
+    private fun openApp(channel: Channel, link: String) {
+        val problem = Apps.open(this, channel, link)
+        if (problem != null) showStatus(problem, true)
+    }
+
+    private fun showStatus(text: String, clearLater: Boolean) {
+        status.text = text
+        main.removeCallbacks(clearStatus)
+        if (clearLater) main.postDelayed(clearStatus, 6000)
+    }
+
+    private fun dp(value: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
+
+    // Draws the times, the rows and the details from the current state.
+    private fun render() {
+        val now = System.currentTimeMillis()
+        // On the programme on now: stay on what's on; once now nears the right edge, the
+        // window starts again at the current half hour.
+        if (followNow) {
+            focusTime = now
+            if (now >= windowStart + WINDOW - SLOT || now < windowStart) windowStart = floorSlot(now)
+        }
+
+        val timelineWidth = rows.width - resources.getDimensionPixelSize(R.dimen.channel_width)
+        if (timelineWidth <= 0) return
+        val pxPerMs = timelineWidth.toDouble() / WINDOW
+        val windowEnd = windowStart + WINDOW
+
+        // The times across the top; the day too, when it isn't today.
+        timeHeader.removeAllViews()
+        var slot = windowStart
+        while (slot < windowEnd) {
+            val label = TextView(this)
+            val sameDay = format("yyyyMMdd", slot) == format("yyyyMMdd", now)
+            label.text = if (slot == windowStart && !sameDay) format("EEE d MMM  H:mm", slot) else time(slot)
+            label.setTextColor(0xFFBBBBBB.toInt())
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            params.leftMargin = ((slot - windowStart) * pxPerMs).toInt() + dp(6f)
+            timeHeader.addView(label, params)
+            slot += SLOT
+        }
+        // The orange "now" mark in the time bar.
+        if (now in windowStart until windowEnd) {
+            val line = View(this)
+            line.setBackgroundColor(0xFFFF7A00.toInt())
+            val params = FrameLayout.LayoutParams(dp(3f), FrameLayout.LayoutParams.MATCH_PARENT)
+            params.leftMargin = ((now - windowStart) * pxPerMs).toInt()
+            timeHeader.addView(line, params)
+        }
+
+        rows.removeAllViews()
+        Channels.ALL.forEachIndexed { index, channel ->
+            val isRow = index == channelIndex
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+
+            // The channel; the second line, smaller and grey: where OK plays it live.
+            val name = TextView(this)
+            val how = if (channel.stream.isEmpty()) channel.appName else "plays in ukPLAY"
+            val text = SpannableString(channel.name + "\n" + how)
+            val from = channel.name.length + 1
+            text.setSpan(RelativeSizeSpan(0.72f), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(0xFF999999.toInt()), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            name.text = text
+            name.setTextColor(0xFFFFFFFF.toInt())
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            name.setLineSpacing(0f, 0.9f)
+            name.gravity = Gravity.CENTER_VERTICAL
+            name.setPadding(dp(10f), 0, dp(6f), 0)
+            name.setBackgroundResource(if (isRow) R.drawable.channel_selected else R.drawable.channel_background)
+            row.addView(name, LinearLayout.LayoutParams(resources.getDimensionPixelSize(R.dimen.channel_width) - dp(4f), LinearLayout.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(4f) })
+
+            val timeline = FrameLayout(this)
+            val chosen = if (isRow) selected(index) else null
+            val visible = programmes[index].filter { it.end > windowStart && it.start < windowEnd }
+            if (visible.isEmpty()) {
+                val empty = TextView(this)
+                empty.text = if (loadedAt == 0L) "" else "No listings"
+                empty.setTextColor(0xFF888888.toInt())
+                empty.gravity = Gravity.CENTER_VERTICAL
+                empty.setPadding(dp(10f), 0, 0, 0)
+                empty.setBackgroundResource(if (isRow) R.drawable.programme_selected else R.drawable.programme_background)
+                timeline.addView(empty, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            for (programme in visible) {
+                val left = ((maxOf(programme.start, windowStart) - windowStart) * pxPerMs).toInt()
+                val right = ((minOf(programme.end, windowEnd) - windowStart) * pxPerMs).toInt()
+                val isPast = programme.end <= now
+                val block = TextView(this)
+                block.text = programme.title
+                // Past programmes are grey; brighter when they're still on catch-up.
+                block.setTextColor(
+                    when {
+                        !isPast -> 0xFFFFFFFF.toInt()
+                        programme.catchUpUntil > now -> 0xFFC8C8C8.toInt()
+                        else -> 0xFF7A7A7A.toInt()
+                    },
+                )
+                block.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                block.maxLines = 1
+                block.ellipsize = TextUtils.TruncateAt.END
+                block.gravity = Gravity.CENTER_VERTICAL
+                block.setPadding(dp(8f), 0, dp(4f), 0)
+                block.setBackgroundResource(
+                    when {
+                        programme == chosen -> R.drawable.programme_selected
+                        isPast -> R.drawable.programme_past
+                        programme.start <= now -> R.drawable.programme_now
+                        else -> R.drawable.programme_background
+                    },
+                )
+                val params = FrameLayout.LayoutParams(maxOf(right - left - dp(3f), dp(3f)), FrameLayout.LayoutParams.MATCH_PARENT)
+                params.leftMargin = left
+                timeline.addView(block, params)
+            }
+            row.addView(timeline, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+
+            val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.row_height))
+            params.bottomMargin = dp(4f)
+            rows.addView(row, params)
+        }
+
+        renderDetails(now)
+    }
+
+    private fun renderDetails(now: Long) {
+        val channel = Channels.ALL[channelIndex]
+        val programme = selected(channelIndex)
+        val whenText = findViewById<TextView>(R.id.detailWhen)
+        val title = findViewById<TextView>(R.id.detailTitle)
+        val subtitle = findViewById<TextView>(R.id.detailSubtitle)
+        val keys = findViewById<TextView>(R.id.detailKeys)
+        val moveKeys = "        « »  day        ▶❚❚  now"
+
+        if (programme == null) {
+            whenText.text = channel.name
+            title.text = if (loadedAt == 0L) "" else "No listings"
+            subtitle.text = ""
+            keys.text = "OK  watch ${channel.name} live$moveKeys"
+            return
+        }
+
+        val isPast = programme.end <= now
+        val isOn = programme.start <= now && !isPast
+        val day = if (format("yyyyMMdd", programme.start) == format("yyyyMMdd", now)) "" else format("EEE d MMM  ", programme.start)
+        val extra = when {
+            isOn -> "   ·   on now, " + ((programme.end - now + MINUTE - 1) / MINUTE) + " min left"
+            isPast && programme.catchUpUntil > now -> "   ·   on ${channel.appName} until " + format("d MMM", programme.catchUpUntil)
+            isPast -> "   ·   not on catch-up"
+            else -> ""
+        }
+        whenText.text = channel.name + "   ·   " + day + time(programme.start) + " – " + time(programme.end) + extra
+        title.text = programme.title
+        subtitle.text = programme.subtitle
+
+        keys.text = when {
+            isPast && programme.catchUpUntil > now -> "OK  watch on ${channel.appName}$moveKeys"
+            isPast -> "Gone from catch-up$moveKeys"
+            // OK plays what's on now, also from a later programme.
+            channel.stream.isEmpty() -> "OK  watch ${channel.name} live in ${channel.appName}$moveKeys"
+            else -> "OK  watch ${channel.name} live     Hold OK or ≡  ${channel.appName}$moveKeys"
+        }
+    }
+}

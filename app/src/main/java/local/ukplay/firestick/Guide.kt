@@ -1,0 +1,308 @@
+package local.ukplay.firestick
+
+import android.content.Context
+import android.net.Uri
+import android.util.JsonReader
+import android.util.JsonToken
+import org.json.JSONArray
+import java.io.File
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+// One programme. Times are milliseconds since 1970 (UTC).
+// catchUp: a link that opens it in the broadcaster's app, or "" (see catchUpLink).
+// catchUpUntil: when it leaves the broadcaster's catch-up, or 0 if it isn't on it.
+data class Programme(
+    val start: Long,
+    val end: Long,
+    val title: String,
+    val subtitle: String,
+    val catchUp: String,
+    val catchUpUntil: Long,
+)
+
+// The TV listings, from the guide feed behind freeview.co.uk (no sign-up needed): one
+// download per day covers every channel (about 2 MB), and only our channels are kept.
+// The feed has the last 7 days and tomorrow. Each day is kept on the stick for 30 days,
+// so the guide builds up a month of history. Recent days are fetched again every 6 hours.
+object Guide {
+    // 64313 is "Cambs & Beds" (BBC One East, ITV1 Anglia); found with
+    // freeview.co.uk/api/get-network-id?postcode=CB21TN.
+    private const val FEED = "https://www.freeview.co.uk/api/tv-guide?nid=64313&start="
+    private const val DAY_MS = 24 * 60 * 60 * 1000L
+    private const val FRESH_MS = 6 * 60 * 60 * 1000L
+    private const val FEED_DAYS_BACK = 7
+    const val KEEP_DAYS = 30
+    // Cache files are "<version>-<day>.json"; a new version drops the old files.
+    private const val CACHE_VERSION = "c3"
+
+    // The last listings the guide loaded, for the player's info bar.
+    @Volatile
+    var latest: List<List<Programme>> = emptyList()
+
+    // For each channel in Channels.ALL (same order), its programmes sorted by start.
+    // withPast: also the 7 days back the feed has (slower the first time: ~2 MB a day).
+    // Throws only when there is nothing at all, not even an old copy.
+    fun load(context: Context, withPast: Boolean): List<List<Programme>> {
+        val today = System.currentTimeMillis() / DAY_MS * DAY_MS
+        val dir = File(context.cacheDir, "guide").apply { mkdirs() }
+        val kept = HashMap<Long, File>()
+        dir.listFiles()?.forEach { file ->
+            val day = file.nameWithoutExtension.removePrefix("$CACHE_VERSION-").toLongOrNull()
+            if (!file.name.startsWith("$CACHE_VERSION-") || day == null || day < today - KEEP_DAYS * DAY_MS) {
+                file.delete()
+            } else {
+                kept[day] = file
+            }
+        }
+
+        // Newest first, so today shows up even if the network goes during the past days.
+        val fetchDays = (if (withPast) (1 downTo -FEED_DAYS_BACK) else (1 downTo 0)).map { today + it * DAY_MS }
+        var lastError: Exception? = null
+        for (day in fetchDays) {
+            val file = File(dir, "$CACHE_VERSION-$day.json")
+            // Days 2+ back no longer change much: fetched once a day is plenty.
+            val maxAge = if (day >= today - DAY_MS) FRESH_MS else DAY_MS
+            if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge) continue
+            try {
+                file.writeText(toJson(download(day)).toString())
+                kept[day] = file
+            } catch (error: Exception) {
+                // Keep any older copy of that day.
+                lastError = error
+            }
+        }
+
+        val merged = Channels.ALL.map { HashMap<Long, Programme>() }
+        var anyDay = false
+        for ((_, file) in kept.toSortedMap()) {
+            val channels = try {
+                fromJson(JSONArray(file.readText()))
+            } catch (error: Exception) {
+                file.delete()
+                lastError = error
+                continue
+            }
+            anyDay = true
+            channels.forEachIndexed { index, programmes ->
+                for (programme in programmes) merged[index][programme.start] = programme
+            }
+        }
+        if (!anyDay) throw lastError ?: IllegalStateException("No listings")
+        return merged.map { byStart -> byStart.values.sortedBy { it.start } }
+    }
+
+    // Downloads one day (dayStart: a UTC midnight, the only start the feed answers) and
+    // keeps our channels, reading the reply as it arrives so the 2 MB isn't held at once.
+    private fun download(dayStart: Long): List<List<Programme>> {
+        val connection = URL(FEED + dayStart / 1000).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 30000
+            connection.readTimeout = 60000
+            if (connection.responseCode != 200) throw IllegalStateException("HTTP ${connection.responseCode}")
+            val byService = HashMap<String, List<Programme>>()
+            // An empty reply (a day the feed doesn't have) fails here as an end-of-file error.
+            JsonReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use { reader ->
+                readRoot(reader, byService)
+            }
+            if (byService.isEmpty()) throw IllegalStateException("Empty guide")
+            // The first of each channel's ids that has programmes.
+            return Channels.ALL.map { channel ->
+                channel.serviceIds.firstNotNullOfOrNull { id -> byService[id]?.takeIf { it.isNotEmpty() } }
+                    ?: emptyList()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private val wantedIds = Channels.ALL.flatMap { it.serviceIds }.toSet()
+
+    // {"status":…, "data":{"programs":[{"service_id":…, "title":…, "events":[…]}, …]}}
+    private fun readRoot(reader: JsonReader, out: HashMap<String, List<Programme>>) {
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() != "data") {
+                reader.skipValue()
+                continue
+            }
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() != "programs") {
+                    reader.skipValue()
+                    continue
+                }
+                reader.beginArray()
+                while (reader.hasNext()) readService(reader, out)
+                reader.endArray()
+            }
+            reader.endObject()
+        }
+        reader.endObject()
+    }
+
+    private fun readService(reader: JsonReader, out: HashMap<String, List<Programme>>) {
+        var serviceId = ""
+        var events: List<Programme>? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "service_id" -> serviceId = reader.nextString()
+                // service_id comes first in the feed; if not, events are read anyway and
+                // dropped below.
+                "events" -> if (serviceId.isEmpty() || serviceId in wantedIds) {
+                    events = readEvents(reader)
+                } else {
+                    reader.skipValue()
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        val list = events
+        if (serviceId in wantedIds && list != null) out[serviceId] = list
+    }
+
+    private fun readEvents(reader: JsonReader): List<Programme> {
+        val list = ArrayList<Programme>()
+        reader.beginArray()
+        while (reader.hasNext()) {
+            var title = ""
+            var subtitle = ""
+            var start = ""
+            var duration = ""
+            var onDemand = Pair("", 0L)
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                if (reader.peek() == JsonToken.NULL) {
+                    reader.skipValue()
+                    continue
+                }
+                when (name) {
+                    "main_title" -> title = reader.nextString()
+                    "secondary_title" -> subtitle = reader.nextString()
+                    "start_time" -> start = reader.nextString()
+                    "duration" -> duration = reader.nextString()
+                    "on_demand" -> onDemand = readOnDemand(reader)
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            val startMs = parseTime(start) ?: continue
+            val lengthMs = parseDuration(duration)
+            if (lengthMs <= 0) continue
+            // The feed often repeats the title as the "episode" title.
+            if (subtitle == title) subtitle = ""
+            list.add(Programme(startMs, startMs + lengthMs, title, subtitle, onDemand.first, onDemand.second))
+        }
+        reader.endArray()
+        return list
+    }
+
+    // "on_demand": {"end_of_availability": "…", "player_links": {"tv": {"program_url": "…"}}}
+    // → the app link (see catchUpLink) and when it stops being available.
+    private fun readOnDemand(reader: JsonReader): Pair<String, Long> {
+        var until = 0L
+        var url = ""
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            if (reader.peek() == JsonToken.NULL) {
+                reader.skipValue()
+                continue
+            }
+            when (name) {
+                "end_of_availability" -> until = parseTime(reader.nextString()) ?: 0L
+                "player_links" -> {
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() != "tv" || reader.peek() != JsonToken.BEGIN_OBJECT) {
+                            reader.skipValue()
+                            continue
+                        }
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            if (reader.nextName() == "program_url" && reader.peek() == JsonToken.STRING) {
+                                url = reader.nextString()
+                            } else {
+                                reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                    }
+                    reader.endObject()
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return Pair(catchUpLink(url), until)
+    }
+
+    // The feed's links are for TV sets with Freeview Play; turned here into links the
+    // Fire TV apps take:
+    // BBC: …/iplayer.aitx?deeplink=tv/playback/urn:bbc:iplayer:episode:m0035vzx
+    //   → the iPlayer TV app with that deeplink (as the Fire TV's own live guide does).
+    // Channel 4: ait.channel4.com/ait/content?brand=brassed-off&programme=20051-001
+    //   → channel4.com/programmes/brassed-off/on-demand/20051-001.
+    // ITV's links use an internal id with no matching ITVX address, so "" (the app opens).
+    private fun catchUpLink(url: String): String {
+        if (url.isEmpty()) return ""
+        val uri = Uri.parse(url)
+        if (url.contains("bbctvapps.co.uk")) {
+            val deeplink = uri.getQueryParameter("deeplink") ?: return ""
+            return Channels.IPLAYER_TV_APP + "?deeplink=" + deeplink
+        }
+        if (url.contains("ait.channel4.com")) {
+            val brand = uri.getQueryParameter("brand") ?: return ""
+            val programme = uri.getQueryParameter("programme") ?: return ""
+            return "https://www.channel4.com/programmes/$brand/on-demand/$programme"
+        }
+        return ""
+    }
+
+    // For example "2026-12-29T21:00:00+0000".
+    private fun parseTime(text: String): Long? =
+        try {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).parse(text)?.time
+        } catch (_: Exception) {
+            null
+        }
+
+    private val durationPattern = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""")
+
+    // For example "PT1H25M" or "PT27M30S", in milliseconds.
+    private fun parseDuration(text: String): Long {
+        val match = durationPattern.matchEntire(text) ?: return 0
+        val (hours, minutes, seconds) = match.destructured
+        return ((hours.toLongOrNull() ?: 0) * 3600 + (minutes.toLongOrNull() ?: 0) * 60 + (seconds.toLongOrNull() ?: 0)) * 1000
+    }
+
+    // The cache: one array per channel of [start, end, title, subtitle, catchUp, catchUpUntil].
+    private fun toJson(channels: List<List<Programme>>): JSONArray {
+        val root = JSONArray()
+        for (programmes in channels) {
+            val array = JSONArray()
+            for (p in programmes) {
+                array.put(JSONArray().put(p.start).put(p.end).put(p.title).put(p.subtitle).put(p.catchUp).put(p.catchUpUntil))
+            }
+            root.put(array)
+        }
+        return root
+    }
+
+    private fun fromJson(root: JSONArray): List<List<Programme>> {
+        if (root.length() != Channels.ALL.size) throw IllegalStateException("Old cache")
+        return (0 until root.length()).map { index ->
+            val array = root.getJSONArray(index)
+            (0 until array.length()).map { i ->
+                val item = array.getJSONArray(i)
+                Programme(item.getLong(0), item.getLong(1), item.getString(2), item.getString(3), item.getString(4), item.getLong(5))
+            }
+        }
+    }
+}
