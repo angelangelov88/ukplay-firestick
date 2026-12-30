@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.JsonReader
 import android.util.JsonToken
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -37,7 +38,7 @@ object Guide {
     private const val FEED_DAYS_BACK = 7
     const val KEEP_DAYS = 30
     // Cache files are "<version>-<day>.json"; a new version drops the old files.
-    private const val CACHE_VERSION = "c4"
+    private const val CACHE_VERSION = "c5"
 
     // The last listings the guide loaded, for the player's info bar.
     @Volatile
@@ -66,7 +67,8 @@ object Guide {
             val file = File(dir, "$CACHE_VERSION-$day.json")
             // Days 2+ back no longer change much: fetched once a day is plenty.
             val maxAge = if (day >= today - DAY_MS) FRESH_MS else DAY_MS
-            if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge) continue
+            // A channel added since the file was saved: fetch the day again for it.
+            if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge && hasAllChannels(file)) continue
             try {
                 file.writeText(toJson(download(day)).toString())
                 kept[day] = file
@@ -80,7 +82,7 @@ object Guide {
         var anyDay = false
         for ((_, file) in kept.toSortedMap()) {
             val channels = try {
-                fromJson(JSONArray(file.readText()))
+                fromJson(JSONObject(file.readText()))
             } catch (error: Exception) {
                 file.delete()
                 lastError = error
@@ -288,27 +290,35 @@ object Guide {
         return ((hours.toLongOrNull() ?: 0) * 3600 + (minutes.toLongOrNull() ?: 0) * 60 + (seconds.toLongOrNull() ?: 0)) * 1000
     }
 
-    // The cache: one array per channel of [start, end, title, subtitle, catchUp, catchUpUntil].
-    private fun toJson(channels: List<List<Programme>>): JSONArray {
-        val root = JSONArray()
-        for (programmes in channels) {
+    // The cache: per channel name (so the guide's order can change), an array of
+    // [start, end, title, subtitle, catchUp, catchUpUntil].
+    private fun toJson(channels: List<List<Programme>>): JSONObject {
+        val root = JSONObject()
+        Channels.ALL.forEachIndexed { index, channel ->
             val array = JSONArray()
-            for (p in programmes) {
+            for (p in channels[index]) {
                 array.put(JSONArray().put(p.start).put(p.end).put(p.title).put(p.subtitle).put(p.catchUp).put(p.catchUpUntil))
             }
-            root.put(array)
+            root.put(channel.name, array)
         }
         return root
     }
 
-    private fun fromJson(root: JSONArray): List<List<Programme>> {
-        if (root.length() != Channels.ALL.size) throw IllegalStateException("Old cache")
-        return (0 until root.length()).map { index ->
-            val array = root.getJSONArray(index)
+    // In Channels.ALL order; a channel the file doesn't have gets no programmes.
+    private fun fromJson(root: JSONObject): List<List<Programme>> =
+        Channels.ALL.map { channel ->
+            val array = root.optJSONArray(channel.name) ?: JSONArray()
             (0 until array.length()).map { i ->
                 val item = array.getJSONArray(i)
                 Programme(item.getLong(0), item.getLong(1), item.getString(2), item.getString(3), item.getString(4), item.getLong(5))
             }
         }
-    }
+
+    private fun hasAllChannels(file: File): Boolean =
+        try {
+            val root = JSONObject(file.readText())
+            Channels.ALL.all { root.has(it.name) }
+        } catch (_: Exception) {
+            false
+        }
 }

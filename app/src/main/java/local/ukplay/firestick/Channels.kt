@@ -25,11 +25,12 @@ object Channels {
     private fun iplayerLive(service: String) =
         "$IPLAYER_TV_APP?deeplink=tv/playback/urn:bbc:iplayer:service:$service/live"
 
-    // The order of the guide, as on Freely and Freeview.
+    // The order of the guide: as on Freely and Freeview, except ITV2 next to ITV1.
     val ALL = listOf(
         Channel("BBC One", listOf("17549", "4173"), BuildConfig.STREAM_BBC_ONE, "BBC iPlayer", iplayerLive("bbc_one")),
         Channel("BBC Two", listOf("17472", "4287"), BuildConfig.STREAM_BBC_TWO, "BBC iPlayer", iplayerLive("bbc_two")),
         Channel("ITV1", listOf("8258", "17603"), BuildConfig.STREAM_ITV1, "ITVX", "https://www.itv.com/watch?channel=itv"),
+        Channel("ITV2", listOf("8325"), BuildConfig.STREAM_ITV2, "ITVX", "https://www.itv.com/watch?channel=itv2"),
         Channel("Channel 4", listOf("17664", "8384"), BuildConfig.STREAM_CHANNEL4, "Channel 4", "https://www.channel4.com/now/C4"),
         Channel("BBC News", listOf("4352"), BuildConfig.STREAM_BBC_NEWS, "BBC iPlayer", iplayerLive("bbc_news")),
     )

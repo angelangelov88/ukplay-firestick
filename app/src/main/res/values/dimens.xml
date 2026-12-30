@@ -2,5 +2,5 @@
 <resources>
     <!-- The channel names at the start of each guide row. -->
     <dimen name="channel_width">160dp</dimen>
-    <dimen name="row_height">50dp</dimen>
+    <dimen name="row_height">40dp</dimen>
 </resources>

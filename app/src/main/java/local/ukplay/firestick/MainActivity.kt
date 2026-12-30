@@ -430,7 +430,7 @@ class MainActivity : Activity() {
         val day = if (format("yyyyMMdd", programme.start) == format("yyyyMMdd", now)) "" else format("EEE d MMM  ", programme.start)
         val extra = when {
             isOn -> "   ·   on now, " + ((programme.end - now + MINUTE - 1) / MINUTE) + " min left"
-            isPast && programme.catchUpUntil > now -> "   ·   on ${channel.appName} until " + format("d MMM", programme.catchUpUntil)
+            isPast && programme.catchUpUntil > now -> "   ·   on ${channel.appName} until " + format(if (format("yyyy", programme.catchUpUntil) == format("yyyy", now)) "d MMM" else "d MMM yyyy", programme.catchUpUntil)
             isPast -> "   ·   not on catch-up"
             else -> ""
         }
