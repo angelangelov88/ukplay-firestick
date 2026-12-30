@@ -1,7 +1,8 @@
 package local.ukplay.firestick
 
 // One channel in the guide.
-// serviceIds: its ids in the Freeview guide feed (see Guide), HD first; the first one
+// serviceIds: its ids in the Freeview guide feed (see Guide), HD first, except ITV1, whose HD
+// service carries Meridian news here, not Anglia. The first one
 // that has programmes is used. These are the Cambs & Beds ones.
 // stream: the address from streams.properties, or "" to use the broadcaster's app.
 // appName: the app's name as the Fire TV shows it, matched ignoring case; also what the
@@ -28,7 +29,7 @@ object Channels {
     val ALL = listOf(
         Channel("BBC One", listOf("17549", "4173"), BuildConfig.STREAM_BBC_ONE, "BBC iPlayer", iplayerLive("bbc_one")),
         Channel("BBC Two", listOf("17472", "4287"), BuildConfig.STREAM_BBC_TWO, "BBC iPlayer", iplayerLive("bbc_two")),
-        Channel("ITV1", listOf("17603", "8258"), BuildConfig.STREAM_ITV1, "ITVX", "https://www.itv.com/watch?channel=itv"),
+        Channel("ITV1", listOf("8258", "17603"), BuildConfig.STREAM_ITV1, "ITVX", "https://www.itv.com/watch?channel=itv"),
         Channel("Channel 4", listOf("17664", "8384"), BuildConfig.STREAM_CHANNEL4, "Channel 4", "https://www.channel4.com/now/C4"),
         Channel("BBC News", listOf("4352"), BuildConfig.STREAM_BBC_NEWS, "BBC iPlayer", iplayerLive("bbc_news")),
     )

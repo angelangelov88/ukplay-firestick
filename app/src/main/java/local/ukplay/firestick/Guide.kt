@@ -37,7 +37,7 @@ object Guide {
     private const val FEED_DAYS_BACK = 7
     const val KEEP_DAYS = 30
     // Cache files are "<version>-<day>.json"; a new version drops the old files.
-    private const val CACHE_VERSION = "c3"
+    private const val CACHE_VERSION = "c4"
 
     // The last listings the guide loaded, for the player's info bar.
     @Volatile
@@ -249,7 +249,9 @@ object Guide {
     //   → the iPlayer TV app with that deeplink (as the Fire TV's own live guide does).
     // Channel 4: ait.channel4.com/ait/content?brand=brassed-off&programme=20051-001
     //   → channel4.com/programmes/brassed-off/on-demand/20051-001.
-    // ITV's links use an internal id with no matching ITVX address, so "" (the app opens).
+    // ITV: aitlauncher.10ft.itv.com/…/content/1_8694_10729.001 (a production id)
+    //   → ITVX's own episode page, app.10ft.itv.com/amazonfiretv/vod/?productionId=….
+    //   ITVX loads a link unchanged only when it has intent=programme; the page ignores that.
     private fun catchUpLink(url: String): String {
         if (url.isEmpty()) return ""
         val uri = Uri.parse(url)
@@ -261,6 +263,10 @@ object Guide {
             val brand = uri.getQueryParameter("brand") ?: return ""
             val programme = uri.getQueryParameter("programme") ?: return ""
             return "https://www.channel4.com/programmes/$brand/on-demand/$programme"
+        }
+        if (url.contains("aitlauncher.10ft.itv.com")) {
+            val productionId = uri.lastPathSegment ?: return ""
+            return "https://app.10ft.itv.com/amazonfiretv/vod/?productionId=$productionId&intent=programme"
         }
         return ""
     }

@@ -7,8 +7,7 @@ BBC News, two hours across, today and tomorrow.
   address in `streams.properties` plays in ukPLAY's own player; one without opens live in its
   broadcaster's app (BBC iPlayer, ITVX, Channel 4). If that app isn't installed, the Appstore
   opens on it.
-- **OK** on a past programme opens it on catch-up: the exact episode in iPlayer and Channel 4,
-  ITVX's home screen for ITV (its links have no ITVX equivalent).
+- **OK** on a past programme opens that episode on catch-up in iPlayer, ITVX or Channel 4.
 - **Hold OK** or **≡ (Menu)** always opens the broadcaster's app.
 - **Left/Right** move between programmes, **« »** a day back or forward, **Play/Pause** back
   to now.
