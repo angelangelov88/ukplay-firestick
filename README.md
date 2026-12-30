@@ -1,7 +1,7 @@
 # ukPLAY
 
-A Freely-style TV guide for the Fire TV Stick: BBC One, BBC Two, ITV1, ITV2, Channel 4
-and BBC News, two hours across, from up to 30 days back to tomorrow.
+A Freely-style TV guide for the Fire TV Stick: BBC One, BBC Two, ITV1, Channel 4,
+ITV2, ITV3, ITV4, E4, Film4 and BBC News (the rows scroll), two hours across, from up to 30 days back to tomorrow.
 
 - **OK** on a programme on now (or later) watches the channel live. A channel with a stream
   address in `streams.properties` plays in ukPLAY's own player; one without opens live in its

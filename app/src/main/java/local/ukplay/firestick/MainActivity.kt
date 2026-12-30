@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private var loadedAt = 0L
     private var loading = false
     private var channelIndex = 0
+    // The first channel shown: the rows scroll when they don't all fit.
+    private var firstRow = 0
     private var focusTime = System.currentTimeMillis()
     private var windowStart = floorSlot(focusTime)
     // True while the box is on the programme on now: the guide then moves on with time.
@@ -385,7 +387,12 @@ class MainActivity : Activity() {
         }
 
         rows.removeAllViews()
-        Channels.ALL.forEachIndexed { index, channel ->
+        val rowHeight = resources.getDimensionPixelSize(R.dimen.row_height)
+        val fits = maxOf(1, (rows.height + dp(4f)) / (rowHeight + dp(4f)))
+        firstRow = firstRow.coerceIn(maxOf(0, channelIndex - fits + 1), channelIndex)
+        firstRow = firstRow.coerceAtMost(maxOf(0, Channels.ALL.size - fits))
+        for (index in firstRow until minOf(Channels.ALL.size, firstRow + fits)) {
+            val channel = Channels.ALL[index]
             val isRow = index == channelIndex
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -451,7 +458,7 @@ class MainActivity : Activity() {
             }
             row.addView(timeline, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
-            val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.row_height))
+            val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowHeight)
             params.bottomMargin = dp(4f)
             rows.addView(row, params)
         }
