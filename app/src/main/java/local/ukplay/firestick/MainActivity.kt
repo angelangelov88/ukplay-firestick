@@ -30,6 +30,7 @@ import java.util.TimeZone
 // it has a stream address, else in its broadcaster's app (Hold OK always uses the app).
 // OK on a past programme opens it on the broadcaster's catch-up. ≡ shows the chosen
 // programme's picture and summary in place of the rows; ≡ or Back hides them.
+// My channels (see Favourites): Hold ≡ stars the channel, Hold ▶❚❚ shows only starred ones.
 class MainActivity : Activity() {
 
     companion object {
@@ -63,6 +64,9 @@ class MainActivity : Activity() {
     // True while the box is on the programme on now: the guide then moves on with time.
     private var followNow = true
     private var okHandled = false
+    private var menuHandled = false
+    private var playHandled = false
+    private lateinit var favourites: Favourites
 
     // A programme not on catch-up: the first OK explains, a second OK within
     // SEARCH_PRESS_MS opens the app to search for it there.
@@ -79,6 +83,7 @@ class MainActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var temperature: TextView
+    private lateinit var listName: TextView
     private lateinit var info: View
     private lateinit var infoPicture: ImageView
     private lateinit var infoAccess: TextView
@@ -109,6 +114,12 @@ class MainActivity : Activity() {
         clock = findViewById(R.id.clock)
         date = findViewById(R.id.date)
         temperature = findViewById(R.id.temperature)
+        listName = findViewById(R.id.listName)
+        favourites = Favourites(this)
+        if (favourites.onlyMine) {
+            val mine = favourites.indexes()
+            if (mine.isEmpty()) favourites.onlyMine = false else channelIndex = mine.first()
+        }
         info = findViewById(R.id.info)
         infoPicture = findViewById(R.id.infoPicture)
         infoAccess = findViewById(R.id.infoAccess)
@@ -184,7 +195,9 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (isDown) {
                     val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                    channelIndex = (channelIndex + step).coerceIn(0, Channels.ALL.size - 1)
+                    val shown = shown()
+                    val at = shown.indexOf(channelIndex).coerceAtLeast(0)
+                    channelIndex = shown[(at + step).coerceIn(0, shown.size - 1)]
                     render()
                 }
                 return true
@@ -197,8 +210,17 @@ class MainActivity : Activity() {
                 if (isDown) jumpDay(if (event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -1 else 1)
                 return true
             }
+            // Short press: back to now; held: All channels / My channels.
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                if (isDown && event.repeatCount == 0) goToNow()
+                if (isDown && event.repeatCount == 0) {
+                    playHandled = false
+                } else if (isDown && event.isLongPress && !playHandled) {
+                    playHandled = true
+                    switchList()
+                } else if (event.action == KeyEvent.ACTION_UP && !playHandled) {
+                    playHandled = true
+                    goToNow()
+                }
                 return true
             }
             // Short press: watch (or catch-up); held: the app.
@@ -214,8 +236,15 @@ class MainActivity : Activity() {
                 }
                 return true
             }
+            // Short press: the info panel; held: star or unstar the channel.
             KeyEvent.KEYCODE_MENU -> {
                 if (isDown && event.repeatCount == 0) {
+                    menuHandled = false
+                } else if (isDown && event.isLongPress && !menuHandled) {
+                    menuHandled = true
+                    toggleFavourite()
+                } else if (event.action == KeyEvent.ACTION_UP && !menuHandled) {
+                    menuHandled = true
                     infoOpen = !infoOpen
                     infoFor = null
                     render()
@@ -233,6 +262,40 @@ class MainActivity : Activity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // The channels in the guide: all of them, or only My channels.
+    private fun shown(): List<Int> =
+        if (favourites.onlyMine) favourites.indexes() else Channels.ALL.indices.toList()
+
+    private fun toggleFavourite() {
+        val channel = Channels.ALL[channelIndex]
+        val added = favourites.toggle(channel)
+        var message = if (added) "${channel.name} added to My channels." else "${channel.name} removed from My channels."
+        if (!added && favourites.onlyMine) {
+            val mine = favourites.indexes()
+            if (mine.isEmpty()) {
+                favourites.onlyMine = false
+                message += " My channels is empty, so all channels are shown."
+            } else {
+                channelIndex = mine.firstOrNull { it > channelIndex } ?: mine.last()
+            }
+        }
+        showStatus(message, true)
+        render()
+    }
+
+    private fun switchList() {
+        val mine = favourites.indexes()
+        if (!favourites.onlyMine && mine.isEmpty()) {
+            showStatus("My channels is empty. Hold ≡ on a channel to add it.", true)
+            return
+        }
+        favourites.onlyMine = !favourites.onlyMine
+        if (favourites.onlyMine && channelIndex !in mine) channelIndex = mine.first()
+        firstRow = 0
+        showStatus(if (favourites.onlyMine) "My channels" else "All channels", true)
+        render()
     }
 
     // Right: the next programme. Left: the one before.
@@ -389,9 +452,13 @@ class MainActivity : Activity() {
         rows.removeAllViews()
         val rowHeight = resources.getDimensionPixelSize(R.dimen.row_height)
         val fits = maxOf(1, (rows.height + dp(4f)) / (rowHeight + dp(4f)))
-        firstRow = firstRow.coerceIn(maxOf(0, channelIndex - fits + 1), channelIndex)
-        firstRow = firstRow.coerceAtMost(maxOf(0, Channels.ALL.size - fits))
-        for (index in firstRow until minOf(Channels.ALL.size, firstRow + fits)) {
+        val shown = shown()
+        val at = shown.indexOf(channelIndex).coerceAtLeast(0)
+        firstRow = firstRow.coerceIn(maxOf(0, at - fits + 1), at)
+        firstRow = firstRow.coerceAtMost(maxOf(0, shown.size - fits))
+        listName.text = (if (favourites.onlyMine) "My channels" else "All channels") +
+            "     hold ≡  ★ channel     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+        for (index in shown.subList(firstRow, minOf(shown.size, firstRow + fits))) {
             val channel = Channels.ALL[index]
             val isRow = index == channelIndex
             val row = LinearLayout(this)
@@ -400,8 +467,12 @@ class MainActivity : Activity() {
             // The channel; the second line, smaller and grey: where OK plays it live.
             val name = TextView(this)
             val how = if (channel.stream.isEmpty()) channel.appName else "plays in ukPLAY"
-            val text = SpannableString(channel.name + "\n" + how)
-            val from = channel.name.length + 1
+            val title = if (favourites.contains(channel)) channel.name + "  ★" else channel.name
+            val text = SpannableString(title + "\n" + how)
+            if (favourites.contains(channel)) {
+                text.setSpan(ForegroundColorSpan(0xFFFFD400.toInt()), title.length - 1, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val from = title.length + 1
             text.setSpan(RelativeSizeSpan(0.72f), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             text.setSpan(ForegroundColorSpan(0xFF999999.toInt()), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             name.text = text

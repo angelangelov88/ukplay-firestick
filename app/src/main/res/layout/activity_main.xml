@@ -18,13 +18,23 @@
         android:orientation="horizontal">
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="@string/app_name"
             android:textColor="#FFFFFF"
             android:textSize="26sp"
             android:textStyle="bold" />
+
+        <!-- All channels or My channels, and the keys that change them. -->
+        <TextView
+            android:id="@+id/listName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="24dp"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:textColor="#999999"
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/date"
