@@ -16,6 +16,7 @@ import java.util.Locale
 // One programme. Times are milliseconds since 1970 (UTC).
 // catchUp: a link that opens it in the broadcaster's app, or "" (see catchUpLink).
 // catchUpUntil: when it leaves the broadcaster's catch-up, or 0 if it isn't on it.
+// id: the feed's programme id, for its summary (see Info); "" in listings saved before 1.10.
 data class Programme(
     val start: Long,
     val end: Long,
@@ -23,6 +24,7 @@ data class Programme(
     val subtitle: String,
     val catchUp: String,
     val catchUpUntil: Long,
+    val id: String,
 )
 
 // The TV listings, from the guide feed behind freeview.co.uk (no sign-up needed): one
@@ -67,8 +69,8 @@ object Guide {
             val file = File(dir, "$CACHE_VERSION-$day.json")
             // Days 2+ back no longer change much: fetched once a day is plenty.
             val maxAge = if (day >= today - DAY_MS) FRESH_MS else DAY_MS
-            // A channel added since the file was saved: fetch the day again for it.
-            if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge && hasAllChannels(file)) continue
+            // Saved before a channel was added, or before 1.10 kept programme ids: fetch it again.
+            if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge && isComplete(file)) continue
             try {
                 file.writeText(toJson(download(day)).toString())
                 kept[day] = file
@@ -172,6 +174,7 @@ object Guide {
         val list = ArrayList<Programme>()
         reader.beginArray()
         while (reader.hasNext()) {
+            var id = ""
             var title = ""
             var subtitle = ""
             var start = ""
@@ -185,6 +188,7 @@ object Guide {
                     continue
                 }
                 when (name) {
+                    "program_id" -> id = reader.nextString()
                     "main_title" -> title = reader.nextString()
                     "secondary_title" -> subtitle = reader.nextString()
                     "start_time" -> start = reader.nextString()
@@ -199,7 +203,7 @@ object Guide {
             if (lengthMs <= 0) continue
             // The feed often repeats the title as the "episode" title.
             if (subtitle == title) subtitle = ""
-            list.add(Programme(startMs, startMs + lengthMs, title, subtitle, onDemand.first, onDemand.second))
+            list.add(Programme(startMs, startMs + lengthMs, title, subtitle, onDemand.first, onDemand.second, id))
         }
         reader.endArray()
         return list
@@ -291,13 +295,13 @@ object Guide {
     }
 
     // The cache: per channel name (so the guide's order can change), an array of
-    // [start, end, title, subtitle, catchUp, catchUpUntil].
+    // [start, end, title, subtitle, catchUp, catchUpUntil, id].
     private fun toJson(channels: List<List<Programme>>): JSONObject {
         val root = JSONObject()
         Channels.ALL.forEachIndexed { index, channel ->
             val array = JSONArray()
             for (p in channels[index]) {
-                array.put(JSONArray().put(p.start).put(p.end).put(p.title).put(p.subtitle).put(p.catchUp).put(p.catchUpUntil))
+                array.put(JSONArray().put(p.start).put(p.end).put(p.title).put(p.subtitle).put(p.catchUp).put(p.catchUpUntil).put(p.id))
             }
             root.put(channel.name, array)
         }
@@ -310,14 +314,18 @@ object Guide {
             val array = root.optJSONArray(channel.name) ?: JSONArray()
             (0 until array.length()).map { i ->
                 val item = array.getJSONArray(i)
-                Programme(item.getLong(0), item.getLong(1), item.getString(2), item.getString(3), item.getString(4), item.getLong(5))
+                Programme(item.getLong(0), item.getLong(1), item.getString(2), item.getString(3), item.getString(4), item.getLong(5), item.optString(6, ""))
             }
         }
 
-    private fun hasAllChannels(file: File): Boolean =
+    // Every channel there, each programme with its id (the 7th item).
+    private fun isComplete(file: File): Boolean =
         try {
             val root = JSONObject(file.readText())
-            Channels.ALL.all { root.has(it.name) }
+            Channels.ALL.all { channel ->
+                val array = root.optJSONArray(channel.name)
+                array != null && (array.length() == 0 || array.getJSONArray(0).length() > 6)
+            }
         } catch (_: Exception) {
             false
         }

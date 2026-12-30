@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -26,8 +27,9 @@ import java.util.TimeZone
 // to tomorrow. The remote moves a yellow box: Up/Down change channel, Left/Right the
 // programme, « / » a day back or forward, Play/Pause back to now.
 // OK on a programme on now or later watches the channel live: in ukPLAY's player when
-// it has a stream address, else in its broadcaster's app (Hold OK or ≡ always uses the
-// app). OK on a past programme opens it on the broadcaster's catch-up.
+// it has a stream address, else in its broadcaster's app (Hold OK always uses the app).
+// OK on a past programme opens it on the broadcaster's catch-up. ≡ shows the chosen
+// programme's picture and summary in place of the rows; ≡ or Back hides them.
 class MainActivity : Activity() {
 
     companion object {
@@ -65,12 +67,20 @@ class MainActivity : Activity() {
     private var searchOffer: Programme? = null
     private var searchOfferAt = 0L
 
+    // ≡: the info panel is up, showing infoFor (null: nothing yet, or load again).
+    private var infoOpen = false
+    private var infoFor: Programme? = null
+
     private lateinit var rows: LinearLayout
     private lateinit var timeHeader: FrameLayout
     private lateinit var status: TextView
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var temperature: TextView
+    private lateinit var info: View
+    private lateinit var infoPicture: ImageView
+    private lateinit var infoAccess: TextView
+    private lateinit var infoSummary: TextView
 
     // Every 30 seconds: the clock, the "now" mark, and a reload once an hour.
     private val tick = object : Runnable {
@@ -97,6 +107,10 @@ class MainActivity : Activity() {
         clock = findViewById(R.id.clock)
         date = findViewById(R.id.date)
         temperature = findViewById(R.id.temperature)
+        info = findViewById(R.id.info)
+        infoPicture = findViewById(R.id.infoPicture)
+        infoAccess = findViewById(R.id.infoAccess)
+        infoSummary = findViewById(R.id.infoSummary)
         Weather.start()
         // Drawn again once the rows have their width.
         rows.post { render() }
@@ -199,7 +213,20 @@ class MainActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_MENU -> {
-                if (isDown && event.repeatCount == 0) openInApp()
+                if (isDown && event.repeatCount == 0) {
+                    infoOpen = !infoOpen
+                    infoFor = null
+                    render()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                if (!infoOpen) return super.dispatchKeyEvent(event)
+                if (event.action == KeyEvent.ACTION_UP) {
+                    infoOpen = false
+                    infoFor = null
+                    render()
+                }
                 return true
             }
         }
@@ -439,7 +466,8 @@ class MainActivity : Activity() {
         val title = findViewById<TextView>(R.id.detailTitle)
         val subtitle = findViewById<TextView>(R.id.detailSubtitle)
         val keys = findViewById<TextView>(R.id.detailKeys)
-        val moveKeys = "        « »  day        ▶❚❚  now"
+        val moveKeys = if (infoOpen) "        ≡ or Back  close" else "        ≡  info        « »  day        ▶❚❚  now"
+        renderInfo(programme)
 
         if (programme == null) {
             whenText.text = channel.name
@@ -467,7 +495,42 @@ class MainActivity : Activity() {
             isPast -> "OK twice  find in ${channel.appName}$moveKeys"
             // OK plays what's on now, also from a later programme.
             channel.stream.isEmpty() -> "OK  watch ${channel.name} live in ${channel.appName}$moveKeys"
-            else -> "OK  watch ${channel.name} live     Hold OK or ≡  ${channel.appName}$moveKeys"
+            else -> "OK  watch ${channel.name} live     Hold OK  ${channel.appName}$moveKeys"
         }
+    }
+
+    // ≡: the chosen programme's picture and summary in place of the rows, from Info.
+    private fun renderInfo(programme: Programme?) {
+        info.visibility = if (infoOpen) View.VISIBLE else View.GONE
+        rows.visibility = if (infoOpen) View.INVISIBLE else View.VISIBLE
+        timeHeader.visibility = rows.visibility
+        if (!infoOpen || (infoFor != null && infoFor == programme)) return
+        infoFor = programme
+        infoPicture.setImageDrawable(null)
+        infoAccess.visibility = View.GONE
+        if (programme == null || programme.id.isEmpty()) {
+            infoSummary.text = "No summary for this programme."
+            return
+        }
+        infoSummary.text = "Loading the summary…"
+        Thread {
+            val details = Info.load(programme.id, Channels.ALL[channelIndex].serviceIds.first())
+            main.post {
+                if (infoFor != programme) return@post
+                if (details == null) {
+                    infoSummary.text = "Can't reach freeview.co.uk for the summary. Press ≡ twice to try again."
+                    return@post
+                }
+                infoPicture.setImageBitmap(details.picture)
+                infoAccess.text = listOfNotNull(
+                    details.guidance.ifEmpty { null },
+                    "Subtitles".takeIf { details.subtitles },
+                    "Audio description".takeIf { details.audioDescription },
+                    "Sign language".takeIf { details.signing },
+                ).joinToString("   ·   ")
+                infoAccess.visibility = if (infoAccess.text.isEmpty()) View.GONE else View.VISIBLE
+                infoSummary.text = details.summary.ifEmpty { "No summary for this programme." }
+            }
+        }.start()
     }
 }
