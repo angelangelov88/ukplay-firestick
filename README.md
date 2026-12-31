@@ -150,7 +150,8 @@ before shows its history again.
 
 **New versions.** About twice a day ukPLAY asks GitHub for the newest
 [release](https://github.com/angelangelov88/ukplay-firestick/releases). When there's a newer
-one, the guide's top bar says so in orange (*ukPLAY 1.19 available: Settings → Updates*).
+one, the guide's top bar says so in orange, in place of the key hints (*ukPLAY 1.19 available:
+hold ≡ → Settings → Updates*).
 Fire TV always asks before installing; nothing updates by itself. The first time, Fire TV
 needs ukPLAY to be allowed to install apps: Settings → My Fire TV → Developer options →
 **Install unknown apps** → ukPLAY: On (ukPLAY says so and opens that screen where it can).

@@ -633,15 +633,15 @@ class MainActivity : Activity() {
         listName.text = if (isMoving) {
             "Moving ${Channels.ALL[channelIndex].name}     ▲▼  move     « »  first / last     OK  done     Back  cancel"
         } else {
-            val hints = (if (favourites.onlyMine) "My channels" else "All channels") +
-                "     hold ≡  channel menu, settings     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+            val list = if (favourites.onlyMine) "My channels" else "All channels"
             if (newer == null) {
-                hints
+                list + "     hold ≡  channel menu, settings     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
             } else {
-                // In orange: a newer ukPLAY, installed from Settings → Updates.
-                val update = "     ukPLAY ${newer.version} available: Settings → Updates"
-                SpannableString(hints + update).apply {
-                    setSpan(ForegroundColorSpan(0xFFFF9A33.toInt()), hints.length, hints.length + update.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // In orange, in place of the key hints (both don't fit): a newer ukPLAY,
+                // installed from Settings → Updates.
+                val update = "     ukPLAY ${newer.version} available: hold ≡ → Settings → Updates"
+                SpannableString(list + update).apply {
+                    setSpan(ForegroundColorSpan(0xFFFF9A33.toInt()), list.length, list.length + update.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
         }
