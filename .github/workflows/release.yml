@@ -1,0 +1,85 @@
+# Publishes a GitHub release whenever versionName in app/build.gradle.kts changes.
+# On each push to main it reads the version; if there is no tag v<version> yet, it builds
+# the APK (no stream addresses: streams.properties is made from the empty example) and
+# creates release v<version> with ukplay-firestick.apk attached, so
+# releases/latest/download/ukplay-firestick.apk always gets the newest version.
+#
+# The APK is signed with the same key as builds on the PC (the secret SIGNING_KEYSTORE,
+# the PC's debug.keystore in base64), so it installs as an update over either.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -nE 's/^\s*versionName\s*=\s*"([^"]+)".*/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then echo "No versionName found"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Release v$version already exists: nothing to do"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Set up Java 17
+        if: steps.version.outputs.new == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.7
+        if: steps.version.outputs.new == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Signing key and empty streams
+        if: steps.version.outputs.new == 'true'
+        run: |
+          if [ -z "$SIGNING_KEYSTORE" ]; then echo "The SIGNING_KEYSTORE secret is missing"; exit 1; fi
+          mkdir -p ~/.android
+          echo "$SIGNING_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          cp streams.example.properties streams.properties
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+
+      - name: Build
+        if: steps.version.outputs.new == 'true'
+        run: |
+          gradle --no-daemon --quiet assembleDebug
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/ukplay-firestick.apk
+
+      - name: Create the release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          gh release create "v$VERSION" out/ukplay-firestick.apk \
+            --target "$GITHUB_SHA" \
+            --title "ukPLAY $VERSION" \
+            --generate-notes \
+            --notes "Install: see the README's Download and install section. This APK has no stream addresses; OK opens the broadcasters' apps."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}

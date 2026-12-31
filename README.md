@@ -233,10 +233,15 @@ adb install -r ukplay-firestick.apk
 are kept. An app built on another PC is signed with a different key, so to switch between a
 downloaded copy and your own build, uninstall ukPLAY first (which clears its settings).
 
-**Publishing a new version** (for the repository owner): build with every line in
-`streams.properties` empty, then on GitHub choose Releases → Draft a new release, set a tag
-such as `v1.16`, and attach `out\ukplay-firestick.apk` with exactly that file name, so the
-download link above keeps working.
+**Publishing a new version** (for the repository owner) is automatic: raise `versionName`
+(and `versionCode`) in `app/build.gradle.kts` and push to `main`. The
+[Release workflow](.github/workflows/release.yml) sees that there is no release for that
+version yet, builds the APK on GitHub with no stream addresses, and creates release
+`v<versionName>`, so the download link above gets the new version a few minutes later.
+Pushes that don't change the version publish nothing. It can also be started by hand under
+Actions → Release → Run workflow. The APK is signed with the key stored in the repository
+secret `SIGNING_KEYSTORE` (the PC's `%USERPROFILE%\.android\debug.keystore`, in base64), so
+it installs as an update over a copy built on that PC.
 
 ## Build and install
 
