@@ -9,7 +9,11 @@ Channel 4 or Sky News).
 Channels: **BBC One, BBC Two, ITV1, Channel 4, ITV2, ITV3, ITV4, E4, Film4, BBC News and Sky News**,
 with BBC One, BBC Two and ITV1 (STV, UTV) for the Freeview region you choose.
 
-ukPLAY is a personal app, installed on the stick from a PC (it isn't in the Amazon Appstore).
+**[⬇ Download ukPLAY (latest APK)](https://github.com/angelangelov88/ukplay-firestick/releases/latest/download/ukplay-firestick.apk)**
+· [All versions](https://github.com/angelangelov88/ukplay-firestick/releases)
+· [How to install it](#download-and-install)
+
+ukPLAY is a personal app, installed on the stick by hand (it isn't in the Amazon Appstore).
 It doesn't stream anything itself: watching happens in the broadcasters' apps, so you need
 those apps installed and the usual TV licence. It has no account and no sign-in, and keeps
 everything it saves on the stick.
@@ -24,6 +28,7 @@ everything it saves on the stick.
 - [Settings](#settings): region, channel order, My channels
 - [Where the listings come from](#where-the-listings-come-from)
 - [Playing a channel inside ukPLAY](#playing-a-channel-inside-ukplay) (optional)
+- [Download and install](#download-and-install): no build needed
 - [Build and install](#build-and-install)
 - [Changing it for your area](#changing-it-for-your-area)
 - [How the code is laid out](#how-the-code-is-laid-out)
@@ -195,6 +200,43 @@ Some things to know:
 - `streams.properties` is git-ignored. The addresses are built into the APK, so don't share
   the APK.
 - ukPLAY doesn't supply any stream addresses.
+
+## Download and install
+
+The ready-made app is on the [Releases page](https://github.com/angelangelov88/ukplay-firestick/releases).
+The download link always gets the newest version:
+
+`https://github.com/angelangelov88/ukplay-firestick/releases/latest/download/ukplay-firestick.apk`
+
+The published app has no stream addresses in it, so OK always opens the broadcasters' apps.
+
+**Straight on the stick, with the Downloader app:**
+
+1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
+2. Settings → My Fire TV → Developer options → **Install unknown apps**: turn it on for
+   Downloader. (If Developer options is missing: Settings → My Fire TV → About, press OK on
+   the device name 7 times.)
+3. Open Downloader, type the download link above and press Go. When it has downloaded,
+   choose **Install**, then **Delete** the downloaded file to free space.
+
+This only works while the GitHub repository is public. For a private repository, download
+the file on a PC while signed in to GitHub, then install it with ADB:
+
+```powershell
+adb connect <the stick's address>
+adb install -r ukplay-firestick.apk
+```
+
+(ADB debugging must be on: see *Prepare the Fire TV Stick* below.)
+
+**Updating:** install the new version the same way; your region, channel order and history
+are kept. An app built on another PC is signed with a different key, so to switch between a
+downloaded copy and your own build, uninstall ukPLAY first (which clears its settings).
+
+**Publishing a new version** (for the repository owner): build with every line in
+`streams.properties` empty, then on GitHub choose Releases → Draft a new release, set a tag
+such as `v1.16`, and attach `out\ukplay-firestick.apk` with exactly that file name, so the
+download link above keeps working.
 
 ## Build and install
 
