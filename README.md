@@ -13,6 +13,10 @@ with BBC One, BBC Two and ITV1 (STV, UTV) for the Freeview region you choose.
 · [All versions](https://github.com/angelangelov88/ukplay-firestick/releases)
 · [How to install it](#download-and-install)
 
+ukPLAY is free and open source. If it's useful to you, you can support more apps like it:
+
+[![Buy me a coffee on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/angeldev59318)
+
 ukPLAY is a personal app, installed on the stick by hand (it isn't in the Amazon Appstore).
 It doesn't stream anything itself: watching happens in the broadcasters' apps, so you need
 those apps installed and the usual TV licence. It has no account and no sign-in, and keeps
