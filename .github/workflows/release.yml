@@ -77,10 +77,16 @@ jobs:
       - name: Check the signing key
         if: steps.version.outputs.new == 'true'
         run: |
-          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          digest=$("$apksigner" verify --print-certs out/ukplay-firestick.apk | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')
-          echo "Signed with $digest"
-          if [ "$digest" != "$EXPECTED" ]; then echo "Wrong signing key: expected $EXPECTED"; exit 1; fi
+          set -o pipefail
+          # The build tools the app is built with (AGP 8.5 uses 34.0.0); newer ones may need
+          # a newer Java than the 17 set up above.
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          if [ ! -x "$apksigner" ]; then apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1); fi
+          echo "Using $apksigner"
+          "$apksigner" verify --print-certs out/ukplay-firestick.apk 2>&1 | tee certs.txt
+          digest=$(sed -nE 's/^Signer #1 certificate SHA-256 digest: //p' certs.txt)
+          echo "Signed with: $digest"
+          if [ "$digest" != "$EXPECTED" ]; then echo "Wrong or unreadable signing key: expected $EXPECTED"; exit 1; fi
         env:
           EXPECTED: 528c0b9aebfb3751893e8c9b0b175a472d7a57e8625f31490eda6ff1ad75ab34
 
