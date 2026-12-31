@@ -27,10 +27,23 @@ android {
         minSdk = 22
         targetSdk = 34
         // Raise versionCode whenever the icon changes (the Fire TV launcher caches tiles).
-        versionCode = 18
-        versionName = "1.17"
+        versionCode = 19
+        versionName = "1.18"
         for (key in listOf("bbc_one", "bbc_two", "itv1", "itv2", "itv3", "itv4", "channel4", "e4", "film4", "bbc_news", "sky_news")) {
             buildConfigField("String", "STREAM_" + key.uppercase(), javaString(streams.getProperty(key, "").trim()))
+        }
+    }
+
+    // The GitHub release build signs with the key in UKPLAY_KEYSTORE (the PC's debug key, from
+    // the SIGNING_KEYSTORE secret), so its APK installs as an update over PC builds and back.
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("UKPLAY_KEYSTORE")?.let { path ->
+                storeFile = file(path)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 

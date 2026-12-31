@@ -154,6 +154,7 @@ class MainActivity : Activity() {
         infoAccess = findViewById(R.id.infoAccess)
         infoSummary = findViewById(R.id.infoSummary)
         Weather.start(this)
+        Updates.check(this) { runOnUiThread { render() } }
         // Drawn again once the rows have their width.
         rows.post { render() }
     }
@@ -165,6 +166,8 @@ class MainActivity : Activity() {
         if (favourites.onlyMine && favourites.indexes().isEmpty()) favourites.onlyMine = false
         if (channelIndex !in shown()) channelIndex = shown().first()
         if (loadedNetwork != 0 && loadedNetwork != Regions.current(this).networkId) startOver()
+        // Once a day or so, a new version: the top bar says so (see Updates).
+        Updates.check(this) { runOnUiThread { render() } }
         main.removeCallbacks(tick)
         tick.run()
     }
@@ -330,7 +333,7 @@ class MainActivity : Activity() {
         items += (if (favourites.contains(channel)) "Remove from My channels" else "★  Add to My channels") to { toggleFavourite() }
         if (favourites.shown().size > 1) items += "Move ${channel.name} in $list" to { startMove() }
         if (!favourites.onlyMine && !favourites.isStandardOrder()) items += RESET_LABEL to { resetOrder() }
-        items += "Settings: region, channel order" to { startActivity(Intent(this, SettingsActivity::class.java)) }
+        items += "Settings: region, channel order, updates" to { startActivity(Intent(this, SettingsActivity::class.java)) }
         items += "Cancel" to {}
         options = items
         optionIndex = 0
@@ -626,11 +629,21 @@ class MainActivity : Activity() {
         firstRow = firstRow.coerceIn(maxOf(0, at - fits + 1), at)
         firstRow = firstRow.coerceAtMost(maxOf(0, shown.size - fits))
         val isMoving = moving != null
+        val newer = Updates.available
         listName.text = if (isMoving) {
             "Moving ${Channels.ALL[channelIndex].name}     ▲▼  move     « »  first / last     OK  done     Back  cancel"
         } else {
-            (if (favourites.onlyMine) "My channels" else "All channels") +
+            val hints = (if (favourites.onlyMine) "My channels" else "All channels") +
                 "     hold ≡  channel menu, settings     hold ▶❚❚  " + (if (favourites.onlyMine) "all channels" else "my channels")
+            if (newer == null) {
+                hints
+            } else {
+                // In orange: a newer ukPLAY, installed from Settings → Updates.
+                val update = "     ukPLAY ${newer.version} available: Settings → Updates"
+                SpannableString(hints + update).apply {
+                    setSpan(ForegroundColorSpan(0xFFFF9A33.toInt()), hints.length, hints.length + update.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
         }
         listName.setTextColor(if (isMoving) 0xFFFFD400.toInt() else 0xFF999999.toInt())
         for (index in shown.subList(firstRow, minOf(shown.size, firstRow + fits))) {

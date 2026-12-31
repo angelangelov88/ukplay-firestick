@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installs a newer ukPLAY from GitHub (Settings → Updates); Fire TV asks first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- A TV app: no touch screen needed, and it shows on the Fire TV home screen. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

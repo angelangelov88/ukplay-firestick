@@ -126,7 +126,7 @@ keeps its own.
 
 ## Settings
 
-**Hold ≡** in the guide, then **Settings: region, channel order**. The sections are on the
+**Hold ≡** in the guide, then **Settings: region, channel order, updates**. The sections are on the
 left; **▶** or **OK** goes into one, and **◀** or **Back** comes out. **Back** from the sections
 returns to the guide, which picks up any change straight away. Everything is saved as you go.
 
@@ -135,6 +135,7 @@ returns to the guide, which picks up any change straight away. Everything is sav
 | **Region** | The Freeview region the listings are for: 25 regions, each with its main towns. **OK** chooses one; **« »** jump a page. The guide then loads that region's BBC One, BBC Two and ITV1 (STV in Scotland, UTV in Northern Ireland), and the temperature is for its main town. |
 | **Channel order** | Every channel, numbered, in the guide's order. **OK** picks a channel up (it turns yellow); **▲ ▼** move it, **« »** make it first or last, **OK** puts it down and **Back** puts it back. **≡** adds the channel to My channels or takes it out (★). The last row puts back ukPLAY's order (OK twice). |
 | **My channels** | The same for My channels: **OK** to move a channel, **≡** to take it out. |
+| **Updates** | The installed version (for example *ukPLAY 1.18*). **Update to ukPLAY …** appears when a newer version is on GitHub: **OK** downloads it and Fire TV asks you to **Install**. **Check for updates now** asks GitHub straight away. |
 
 **The first start** opens the region list by itself. Choose your region with **OK**; **Back**
 closes ukPLAY, and it asks again next time. An update from a version before 1.16 keeps Cambs
@@ -142,6 +143,15 @@ closes ukPLAY, and it asks again next time. An update from a version before 1.16
 
 Each region keeps its own listings history on the stick, so going back to a region you used
 before shows its history again.
+
+**New versions.** About twice a day ukPLAY asks GitHub for the newest
+[release](https://github.com/angelangelov88/ukplay-firestick/releases). When there's a newer
+one, the guide's top bar says so in orange (*ukPLAY 1.19 available: Settings → Updates*).
+Fire TV always asks before installing; nothing updates by itself. The first time, Fire TV
+needs ukPLAY to be allowed to install apps: Settings → My Fire TV → Developer options →
+**Install unknown apps** → ukPLAY: On (ukPLAY says so and opens that screen where it can).
+Your region, channel order and history are kept. This only works while the GitHub
+repository is public; for a private one Settings says it can't see the releases.
 
 **In Scotland** the ITV1 row shows STV's listings, but OK opens ITVX, not the STV Player app.
 
@@ -229,8 +239,9 @@ adb install -r ukplay-firestick.apk
 
 (ADB debugging must be on: see *Prepare the Fire TV Stick* below.)
 
-**Updating:** install the new version the same way; your region, channel order and history
-are kept. An app built on another PC is signed with a different key, so to switch between a
+**Updating:** from 1.18 on, ukPLAY tells you about new versions and installs them from
+Settings → Updates (see [Settings](#settings)). Otherwise install the new version the same
+way as the first time; your region, channel order and history are kept. An app built on another PC is signed with a different key, so to switch between a
 downloaded copy and your own build, uninstall ukPLAY first (which clears its settings).
 
 **Publishing a new version** (for the repository owner) is automatic: raise `versionName`
@@ -300,8 +311,9 @@ Kotlin, a plain Android Activity, Media3 ExoPlayer for the optional player. Min 
 | File | What it does |
 | --- | --- |
 | `MainActivity.kt` | The guide: drawing, remote keys, the channel menu and moving channels |
-| `SettingsActivity.kt` | Settings: region, channel order and My channels |
+| `SettingsActivity.kt` | Settings: region, channel order, My channels and updates |
 | `Regions.kt` | The Freeview regions and the one chosen |
+| `Updates.kt` | Checks GitHub for a newer release and installs it |
 | `Guide.kt` | Downloads the chosen region's listings and keeps them on the stick for 30 days |
 | `Channels.kt` | The channels, their apps and live links |
 | `Apps.kt` | Opens a channel or programme in its app, the Appstore, and the "OK twice" search links |

@@ -1,6 +1,13 @@
 package local.ukplay.firestick
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.widget.LinearLayout
+import android.provider.Settings
 import android.widget.TextView
 
 // Settings, opened from the guide's channel menu (hold ≡), and by itself on the first start
@@ -18,6 +26,8 @@ import android.widget.TextView
 //   ▲▼ (« » first / last) move it, OK puts it down, Back puts it back. ≡ stars it for
 //   My channels. The last row puts back ukPLAY's order (OK twice).
 // - My channels: the same for the starred channels; ≡ takes a channel out.
+// - Updates: the installed version; installs a newer one from GitHub (see Updates), or
+//   checks now.
 // Every change is saved at once; the guide picks it up when it shows again.
 class SettingsActivity : Activity() {
 
@@ -27,10 +37,11 @@ class SettingsActivity : Activity() {
         private const val REGION = 0
         private const val ORDER = 1
         private const val MINE = 2
+        private const val UPDATES = 3
         private const val PAGE = 6
     }
 
-    private val sectionNames = listOf("Region", "Channel order", "My channels")
+    private val sectionNames = listOf("Region", "Channel order", "My channels", "Updates")
     private val main = Handler(Looper.getMainLooper())
     private lateinit var favourites: Favourites
     private lateinit var sectionsBox: LinearLayout
@@ -51,6 +62,30 @@ class SettingsActivity : Activity() {
     private var resetArmed = false
     private var okHandled = false
     private var menuHandled = false
+    private var installing = false
+
+    // Fire TV's answer to an update install: its own "Install" screen first, then the result.
+    private val installStatus = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    @Suppress("DEPRECATION")
+                    val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                    if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    showStatus("Choose Install to update ukPLAY.")
+                }
+                PackageInstaller.STATUS_SUCCESS -> {
+                    installing = false
+                    showStatus("ukPLAY is updated.")
+                }
+                else -> {
+                    installing = false
+                    val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    showStatus("The update didn't install" + (if (why.isNullOrBlank()) "." else ": $why"))
+                }
+            }
+        }
+    }
 
     private val clearStatus = Runnable { status.text = "" }
 
@@ -68,13 +103,25 @@ class SettingsActivity : Activity() {
             inList = true
             row = Regions.ALL.indexOf(Regions.CAMBS_AND_BEDS)
         }
+        val filter = IntentFilter(Updates.ACTION_INSTALLED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(installStatus, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(installStatus, filter)
+        }
         listBox.post { render() }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(installStatus)
+        super.onDestroy()
     }
 
     // The rows of the list on the right, for the section shown.
     private fun rowCount(): Int = when (section) {
         REGION -> Regions.ALL.size
         ORDER -> favourites.allIndexes().size + (if (favourites.isStandardOrder()) 0 else 1)
+        UPDATES -> updateRows().size
         else -> favourites.indexes().size
     }
 
@@ -157,8 +204,68 @@ class SettingsActivity : Activity() {
         render()
     }
 
+    // The Updates rows: install the newer version if there is one, and check now.
+    private fun updateRows(): List<String> {
+        val newer = Updates.available
+        val check = "Check for updates now"
+        return if (newer != null) listOf("Update to ukPLAY ${newer.version}", check) else listOf(check)
+    }
+
+    private fun pressUpdates() {
+        val newer = Updates.available
+        if (newer != null && row == 0) {
+            install(newer)
+            return
+        }
+        showStatus("Checking for updates…")
+        Updates.check(this, now = true) { ok ->
+            runOnUiThread {
+                val found = Updates.available
+                showStatus(
+                    when {
+                        !ok -> "Couldn't reach GitHub. Check the internet connection and try again."
+                        Updates.notFound -> "Couldn't see ukPLAY's releases on GitHub: the repository isn't public."
+                        found != null -> "ukPLAY ${found.version} is available: choose Update to install it."
+                        else -> "ukPLAY ${Updates.installed} is the newest version."
+                    },
+                )
+                row = 0
+                render()
+            }
+        }
+    }
+
+    private fun install(release: Updates.Release) {
+        if (installing) return
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            showStatus("First allow ukPLAY to install apps: Settings → My Fire TV → Developer options → Install unknown apps → ukPLAY. Then choose Update again.")
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                // Not on every Fire TV: the message says where to go.
+            }
+            return
+        }
+        installing = true
+        status.text = "Downloading ukPLAY ${release.version}…"
+        main.removeCallbacks(clearStatus)
+        Thread {
+            try {
+                Updates.install(this, release) { percent ->
+                    runOnUiThread { status.text = "Downloading ukPLAY ${release.version}…  $percent%" }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    installing = false
+                    showStatus("The download didn't finish. Check the internet connection and try again.")
+                }
+            }
+        }.start()
+    }
+
     private fun pressOk() {
         when (section) {
+            UPDATES -> pressUpdates()
             REGION -> {
                 val region = Regions.ALL[row]
                 val changed = Regions.saved(this) != region
@@ -277,7 +384,11 @@ class SettingsActivity : Activity() {
         sectionsBox.removeAllViews()
         sectionNames.forEachIndexed { at, label ->
             val view = TextView(this)
-            view.text = if (at == REGION) "$label\n${Regions.current(this).name}" else label
+            view.text = when (at) {
+                REGION -> "$label\n${Regions.current(this).name}"
+                UPDATES -> "$label\n" + (Updates.available?.let { "ukPLAY ${it.version} available" } ?: "ukPLAY ${Updates.installed}")
+                else -> label
+            }
             view.setTextColor(0xFFFFFFFF.toInt())
             view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             view.setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
@@ -331,6 +442,7 @@ class SettingsActivity : Activity() {
             !inList -> "▲▼  choose     OK or ▶  open     Back  guide"
             section == REGION && firstRun -> "▲▼  choose     « »  page     OK  use this region     Back  close ukPLAY"
             section == REGION -> "▲▼  choose     « »  page     OK  use this region     ◀ or Back  sections"
+            section == UPDATES -> "Installed: ukPLAY ${Updates.installed}     ▲▼  choose     OK  select     ◀ or Back  sections"
             section == ORDER && row >= channels().size -> "OK twice  put back ukPLAY's order     ◀ or Back  sections"
             section == ORDER -> "▲▼  choose     OK  move     ≡  ★ My channels     ◀ or Back  sections"
             else -> "▲▼  choose     OK  move     ≡  remove from My channels     ◀ or Back  sections"
@@ -339,6 +451,7 @@ class SettingsActivity : Activity() {
 
     // What each row of the list says.
     private fun listLabels(): List<CharSequence> {
+        if (section == UPDATES) return updateRows()
         if (section == REGION) {
             val current = Regions.saved(this)
             return Regions.ALL.map { region ->
